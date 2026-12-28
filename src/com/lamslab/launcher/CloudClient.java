@@ -17,8 +17,24 @@ import java.util.List;
 final class CloudClient {
     static final String PREF_TOKEN = "cloud_token";
     static final String PREF_NAME = "cloud_name";
+    private static final String PREF_OTA_URL = "gh_ota_url";
+    private static final String PREF_OTA_SHA = "gh_ota_sha256";
+    private static SharedPreferences prefs;
+    private static volatile String currentVersionName = "";
+    private static volatile String lastDownloadUrl = "";
+    private static volatile String lastSha256 = "";
 
-    static void init(SharedPreferences p) { }
+    static void init(SharedPreferences p) {
+        prefs = p;
+        if (p != null) {
+            lastDownloadUrl = p.getString(PREF_OTA_URL, "");
+            lastSha256 = p.getString(PREF_OTA_SHA, "");
+        }
+    }
+
+    static void setVersionName(String v) {
+        currentVersionName = v != null ? v : "";
+    }
 
     static boolean connected() { return false; }
 
@@ -52,15 +68,48 @@ final class CloudClient {
     static final class Update {
         boolean available;
         int versionCode;
-        String versionName = "", notes = "", sha256 = "", error = "Chưa cấu hình máy chủ";
+        String versionName = "", notes = "", sha256 = "", error = null;
         long size;
         String carProfile;
         boolean carProfileClear;
     }
 
-    static Update checkUpdate(int vc) { return new Update(); }
+    static Update checkUpdate(int vc) {
+        GitHubUpdate.Info gh = GitHubUpdate.checkLatest(vc, currentVersionName);
+        Update u = new Update();
+        u.error = gh.error;
+        u.available = gh.available;
+        u.versionCode = gh.versionCode;
+        u.versionName = gh.versionName;
+        u.notes = gh.notes;
+        u.sha256 = gh.sha256;
+        u.size = gh.size;
+        if (gh.error == null) {
+            lastDownloadUrl = gh.available ? gh.downloadUrl : "";
+            lastSha256 = gh.available ? gh.sha256 : "";
+            SharedPreferences p = prefs;
+            if (p != null) {
+                p.edit().putString(PREF_OTA_URL, lastDownloadUrl).putString(PREF_OTA_SHA, lastSha256).apply();
+            }
+        }
+        return u;
+    }
 
-    static String downloadApk(File dest, Progress pg) { return "Chưa cấu hình máy chủ"; }
+    static String downloadApk(File dest, final Progress pg) {
+        String url = lastDownloadUrl;
+        String sha = lastSha256;
+        if (url == null || url.length() == 0) {
+            GitHubUpdate.Info gh = GitHubUpdate.checkLatest(0, currentVersionName);
+            if (gh.error != null) return gh.error;
+            url = gh.downloadUrl;
+            sha = gh.sha256;
+            lastDownloadUrl = url;
+            lastSha256 = sha;
+        }
+        return GitHubUpdate.downloadApk(url, dest, sha, pg == null ? null : new GitHubUpdate.Progress() {
+            public void on(long done, long total) { pg.on(done, total); }
+        });
+    }
 
     static int uploadObd(String json) { return 0; }
 

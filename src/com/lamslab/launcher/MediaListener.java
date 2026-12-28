@@ -2,6 +2,8 @@ package com.lamslab.launcher;
 
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
@@ -13,10 +15,14 @@ import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Được cấp quyền "Truy cập thông báo" để:
  *  - đọc bài nhạc đang phát (MediaSessionManager cần dịch vụ này),
- *  - đọc thông báo dẫn đường của ứng dụng bản đồ (Google Maps, Waze…) để hiện hướng rẽ trên màn chính.
+ *  - đọc thông báo dẫn đường của ứng dụng bản đồ (Google Maps, Waze…) để hiện hướng rẽ trên màn chính,
+ *  - hiển thị nhanh các thông báo mới nhất trong Trung tâm điều khiển.
  */
 public class MediaListener extends NotificationListenerService {
 
@@ -24,10 +30,22 @@ public class MediaListener extends NotificationListenerService {
     static NavInfo current;
     /** Màn chính đăng ký để được báo khi thông tin dẫn đường thay đổi. */
     static Runnable onChange;
+    /** Danh sách thông báo gần nhất (tối đa 6 mục, mới nhất ở đầu). Chỉ đọc/ghi trên luồng chính. */
+    static final List<NotifItem> recentNotifs = new ArrayList<NotifItem>();
+    /** Màn chính / Trung tâm điều khiển đăng ký để cập nhật khi có thông báo mới hoặc bị xoá. */
+    static Runnable onNotifsChange;
+    private static volatile MediaListener instance;
+    private static final int MAX_RECENT_NOTIFS = 6;
 
     static final class NavInfo {
         String key, pkg, title, text, sub;
         Bitmap icon;
+        PendingIntent open;
+    }
+
+    static final class NotifItem {
+        String key, pkg, appName, title, text;
+        long when;
         PendingIntent open;
     }
 
@@ -41,8 +59,30 @@ public class MediaListener extends NotificationListenerService {
         return false;
     }
 
+    private static boolean isSystemNoise(String pkg) {
+        return pkg == null || pkg.length() == 0
+                || "android".equals(pkg)
+                || "com.android.systemui".equals(pkg)
+                || "com.android.providers.downloads".equals(pkg);
+    }
+
+    static void dismissNotif(final String key) {
+        if (key == null || key.length() == 0) return;
+        MediaListener svc = instance;
+        if (svc != null) {
+            try { svc.cancelNotification(key); } catch (Throwable ignored) { }
+        }
+        for (int i = recentNotifs.size() - 1; i >= 0; i--) {
+            if (key.equals(recentNotifs.get(i).key)) recentNotifs.remove(i);
+        }
+        if (onNotifsChange != null) onNotifsChange.run();
+    }
+
+    static boolean isConnected() { return instance != null; }
+
     @Override
     public void onListenerConnected() {
+        instance = this;
         try {
             StatusBarNotification[] all = getActiveNotifications();
             if (all != null) for (StatusBarNotification s : all) onNotificationPosted(s);
@@ -50,23 +90,60 @@ public class MediaListener extends NotificationListenerService {
     }
 
     @Override
+    public void onListenerDisconnected() {
+        if (instance == this) instance = null;
+        super.onListenerDisconnected();
+    }
+
+    @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn == null || !isNavApp(sbn.getPackageName()) || !sbn.isOngoing()) return;
+        if (sbn == null) return;
         Notification n = sbn.getNotification();
+        if (n == null || n.extras == null) return;
         Bundle ex = n.extras;
-        final NavInfo info = new NavInfo();
-        info.key = sbn.getKey();
-        info.pkg = sbn.getPackageName();
-        info.title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
-        info.text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
-        info.sub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
-        info.open = n.contentIntent;
-        info.icon = largeIcon(n, ex);
-        if (info.title.length() == 0 && info.text.length() == 0) return;
+        String pkg = sbn.getPackageName();
+
+        if (isNavApp(pkg) && sbn.isOngoing()) {
+            final NavInfo info = new NavInfo();
+            info.key = sbn.getKey();
+            info.pkg = pkg;
+            info.title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+            info.text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
+            info.sub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+            info.open = n.contentIntent;
+            info.icon = largeIcon(n, ex);
+            if (info.title.length() == 0 && info.text.length() == 0) return;
+            main.post(new Runnable() {
+                public void run() {
+                    current = info;
+                    if (onChange != null) onChange.run();
+                }
+            });
+            return;
+        }
+
+        if (sbn.isOngoing() || isSystemNoise(pkg) || getPackageName().equals(pkg)) return;
+        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+        String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
+        if (title.length() == 0 && text.length() == 0) return;
+
+        final NotifItem item = new NotifItem();
+        item.key = sbn.getKey();
+        item.pkg = pkg;
+        item.appName = resolveAppName(pkg);
+        item.title = title;
+        item.text = text;
+        item.when = sbn.getPostTime();
+        item.open = n.contentIntent;
         main.post(new Runnable() {
             public void run() {
-                current = info;
-                if (onChange != null) onChange.run();
+                for (int i = recentNotifs.size() - 1; i >= 0; i--) {
+                    if (item.key.equals(recentNotifs.get(i).key)) recentNotifs.remove(i);
+                }
+                recentNotifs.add(0, item);
+                while (recentNotifs.size() > MAX_RECENT_NOTIFS) recentNotifs.remove(recentNotifs.size() - 1);
+                if (onNotifsChange != null) onNotifsChange.run();
             }
         });
     }
@@ -74,14 +151,33 @@ public class MediaListener extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(final StatusBarNotification sbn) {
         if (sbn == null) return;
+        final String key = sbn.getKey();
         main.post(new Runnable() {
             public void run() {
-                if (current != null && current.key.equals(sbn.getKey())) {
+                if (current != null && current.key.equals(key)) {
                     current = null;
                     if (onChange != null) onChange.run();
                 }
+                boolean removed = false;
+                for (int i = recentNotifs.size() - 1; i >= 0; i--) {
+                    if (key.equals(recentNotifs.get(i).key)) {
+                        recentNotifs.remove(i);
+                        removed = true;
+                    }
+                }
+                if (removed && onNotifsChange != null) onNotifsChange.run();
             }
         });
+    }
+
+    private String resolveAppName(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            CharSequence l = pm.getApplicationLabel(ai);
+            if (l != null && l.length() > 0) return l.toString();
+        } catch (Throwable ignored) { }
+        return pkg;
     }
 
     private Bitmap largeIcon(Notification n, Bundle ex) {
