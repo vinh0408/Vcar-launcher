@@ -1,24 +1,28 @@
-# Lams Lab Launcher
+# Vcar Launcher
 
-Launcher Android cho màn hình / Android box trên ô tô. Mình vibe code cho xe nhà, public ra cho anh em vọc chơi, biến xế yêu thành đứa hiểu mình hơn :)
+Launcher Android cho màn hình / Android box trên ô tô (tối ưu cho màn rộng và Android AI Box như Carlinkit Tbox Ultra 2). Biến xế yêu thành người bạn đồng hành thông minh và tiện lợi hơn :)
 
 ![Trang chủ](docs/images/home.png)
 
-> Ảnh trên là bản public, mấy ảnh dưới chụp từ bản mình đang chạy. Bản public dùng logo LAM'S LAB thay ảnh cá nhân, và lấy biển báo từ OpenStreetMap nên sẽ không đủ bằng.
+> Ảnh minh hoạ giao diện gốc của bản public. Bản public lấy biển báo tốc độ từ OpenStreetMap nên sẽ không đủ bằng dữ liệu thương mại.
 
-## Có gì trong này
-- **Vợ Ngồi Cạnh**: hơn 150 kịch bản nhắc lái xe bằng giọng nói, chạy xong có chấm điểm. Chỉnh được nói ít hay nói nhiều
-- **Chế độ lái chia 3**: bản đồ, thông số xe, video
-- **OBD-II**: chỉ đọc, xem thông số động cơ, hộp số, xăng, ắc quy, cửa, đèn...
+## Có gì trong Vcar Launcher
+- **Chế độ Lái chia màn hình đa bố cục (5 bố cục) + kéo khe đổi tỷ lệ**: `3 vùng` (Bản đồ · Xe/OBD · Video), `2/3 + 1/3`, `1/3 + 2/3`, `50/50`, `Bản đồ rộng + Xe gọn`. Kéo trực tiếp thanh ngăn ở giữa để đổi kích thước mà không khởi động lại app đang chạy; giữ lâu nút `⇄` để chọn bất kỳ app nào và bấm `A±` để chỉnh cỡ chữ/DPI trực tiếp từng ô
+- **Cụm ứng dụng 1 chạm (App Pairs)**: mở song song 2 app (ví dụ Google Maps + YouTube / Spotify / YouTube Music) thẳng vào Chế độ Lái bằng 1 chạm; tự tạo cụm riêng và giữ lâu để xem/đóng nhanh các ô app đang chạy
+- **Trung tâm điều khiển nhanh**: bật/tắt Wi-Fi, Bluetooth, 4G/5G, Điểm phát sóng, thanh trượt âm lượng Nhạc, Giọng nói/Thông báo, Độ sáng màn hình và xem/mở/xoá thông báo gần nhất ngay trên màn chính
+- **19 phong cách giao diện ngày/đêm + 6 màu nhấn**: 8 tông sáng + 11 tông tối (Đêm xanh, Đen tuyền AMOLED, Đại dương, Cực quang, Hoàng gia, Ruby đỏ…), kèm **Chế độ Compact** (gọn hơn cho màn nhỏ) và **Kiểu phẳng** (góc vuông gọn gàng); tự đổi sáng/tối theo giờ, mặt trời hoặc đèn xe thật (CAN/OBD)
+- **Thẻ chỉ đường mini nổi (Turn-by-Turn Overlay)**: tự hiện hướng rẽ và khoảng cách ở góc trên khi Google Maps / Waze đang dẫn đường mà bạn chuyển sang app khác
+- **Hỗ trợ máy chưa Root qua ADB nội bộ (`adb tcpip 5555`)**: chạy chia màn hình app thật trên Android AI Box (như Carlinkit Tbox Ultra 2) không cần root, kèm màn **Thiết bị & đặc quyền (Root / ADB)** để kiểm tra và kích hoạt 1 chạm
+- **Chế độ hiệu năng thích ứng theo RAM**: tự nhận diện cấu hình thiết bị (`Tự động / Đầy đủ / Nhẹ`) để chạy mượt trên cả đầu màn hình RAM thấp lẫn Android box cấu hình cao
+- **Trợ lý giọng nói tiếng Việt tức thì & AI Gemini**: ra lệnh nhanh 0 ms không cần API key (tăng/giảm/tắt tiếng, mở Radio/VOV, mở kênh VTV, bật Chế độ Lái, mở Camera/OBD/Trung tâm điều khiển, đổi giao diện Sáng/Tối, dẫn đường, mở nhạc/ứng dụng); nhập thêm key Gemini nếu muốn hỏi đáp AI mở rộng
+- **Vợ Ngồi Cạnh**: hơn 150 kịch bản nhắc lái xe bằng giọng nói, chạy xong có chấm điểm, chỉnh được nói ít hay nói nhiều
+- **OBD-II (chỉ đọc)**: xem thông số động cơ, hộp số, xăng/DTE, ắc quy, cửa, đèn…
 - **Cảnh báo tốc độ** theo OpenStreetMap
-- **Camera hành trình 70mai**: xem trực tiếp, xem lại video qua Wi-Fi
-- **Trợ lý AI**: dùng key Gemini của chính bạn
-- **Lịch âm**: ngày âm hiện ngay trang chủ, có lịch tháng, nhắc trước mùng 1, rằm, Tết, Trung thu
-- **Ngày lễ tự đổi giao diện** kèm lời chúc: Tết, Giỗ Tổ, Quốc khánh, Trung thu, Giáng sinh, 8/3, 20/10, 1/6...
-- **Ngày riêng của nhà mình**: sinh nhật, kỷ niệm ngày cưới, tự thêm trong `assets/family_days.json`
-- **Đài radio trực tuyến**: VOV và các kênh khác
-- **Game cho bé** ngồi sau đỡ quậy
-- **Chào theo người lái**: tự đặt tên từng người
+- **Camera hành trình 70mai**: xem trực tiếp, xem lại video hành trình qua Wi-Fi
+- **Lịch âm & Ngày lễ**: ngày âm hiện ngay trang chủ, lịch tháng đầy đủ, tự đổi giao diện kèm lời chúc dịp lễ (Tết, Giỗ Tổ, Quốc khánh, Trung thu, Giáng sinh, 8/3, 20/10, 1/6…) và ngày kỷ niệm riêng trong `assets/family_days.json`
+- **Đài radio trực tuyến**: VOV Giao thông và các kênh VOV khác
+- **Game cho bé** ngồi sau (tự khoá khi xe chạy) & **Chào theo người lái**
+- **Tự cập nhật 1 chạm (GitHub OTA)**: tự kiểm tra phiên bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt an toàn
 
 ![Chế độ lái](docs/images/drive.png)
 
@@ -42,32 +46,43 @@ Launcher Android cho màn hình / Android box trên ô tô. Mình vibe code cho 
 ![Cài đặt Vợ Ngồi Cạnh](docs/images/copilot.png)
 
 ## Cần chuẩn bị
-- Android box (mình xài Carlinkit Tbox Ambient). Root mới đủ tính năng, nhưng có thể mất bảo hành
-- Cục OBD Bluetooth loại tự ngủ tự thức
+- Android box (tối ưu cho **Carlinkit Tbox Ultra 2**, Tbox Ambient hoặc đầu màn hình Android 8.0+). Có thể dùng chia màn hình app thật qua **Root** hoặc **ADB nội bộ (`adb tcpip 5555`)** không cần root
+- Cục OBD Bluetooth loại tự ngủ tự thức (tuỳ chọn để đọc thông số xe & Vợ Ngồi Cạnh đầy đủ)
 
 Có thêm thì tốt: dây chia OBD đủ 16 chân, cam hành trình 70mai.
 
 ![Thông số OBD](docs/images/obd.png)
 
-## Build
-Cần JDK và Android SDK, không cần Gradle.
+## Tải APK hoặc tự Build
+
+### Tải bản phát hành sẵn
+Tải file `VcarLauncher-v*-release.apk` mới nhất tại trang [GitHub Releases](https://github.com/vinh0408/Vcar-launcher/releases/latest), mở trực tiếp trên Android box để cài đặt.
+
+### Tự build từ mã nguồn
+Cần JDK (Java 8+) và Android SDK, không cần Gradle:
 
 ```bash
 export ANDROID_HOME=/duong-dan/android-sdk
-./build.sh
-adb install -r LamsLabLauncher.apk
+./build.sh            # bản mặc định -> VcarLauncher.apk
+./build.sh --release  # bản tối ưu d8 --release -> VcarLauncher-release.apk
+adb install -r VcarLauncher-release.apk
 ```
 
-Cài xong thì chọn Lams Lab Launcher làm màn hình chính, rồi cấp quyền thông báo và trợ năng.
+Repo có sẵn GitHub Actions workflow `.github/workflows/release-apk.yml` để tự động chạy unit test, kiểm tra rò rỉ dữ liệu và phát hành APK khi đẩy tag `v*` hoặc chạy thủ công trong tab **Actions**.
+
+### Thiết lập nhanh sau khi cài
+1. Bấm Home và chọn **Vcar Launcher** làm màn hình chính (Luôn luôn).
+2. Cấp quyền **Truy cập thông báo** (đọc nhạc, thông báo trong Trung tâm điều khiển & chỉ đường), **Trợ năng** (phím vô lăng) và **Hiển thị trên ứng dụng khác** (Thẻ chỉ đường mini nổi).
+3. Nếu dùng Android box chưa root (như Carlinkit Tbox Ultra 2) muốn nhúng app thật trong Chế độ Lái: bật Gỡ lỗi USB/ADB, chạy `adb tcpip 5555`, rồi vào **Cài đặt → Thiết bị & đặc quyền (Root / ADB) → Khởi chạy TaskServer (ADB)**.
 
 ## Key AI
-Source không kèm key nào. Tạo key ở Google AI Studio rồi dán vào Cài đặt > Trợ lý AI.
+Các lệnh nhanh tiếng Việt (âm lượng, dẫn đường, mở nhạc, Radio/VOV, kênh VTV, Chế độ Lái, Camera, OBD, Trung tâm điều khiển, Sáng/Tối) hoạt động ngay không cần API key. Nếu muốn hỏi đáp AI mở rộng, tạo key miễn phí ở Google AI Studio rồi dán vào **Cài đặt > Trợ lý AI**.
 
 ## Muốn vọc thêm
 Xem [docs/EXTENDING.md](docs/EXTENDING.md): thêm nguồn biển báo, hồ sơ xe khác, kịch bản nhắc, ngày lễ.
 
 ## Lưu ý
-- Mới chạy thật trên Kia Seltos 2021, xe khác có thể phải chỉnh hồ sơ xe
+- Hồ sơ OBD mặc định chạy thực tế trên Kia Seltos 2021, xe khác có thể tuỳ chỉnh thêm trong `assets/cars/`
 - Dữ liệu tốc độ có thể thiếu hoặc cũ, luôn theo biển báo thực tế
 - Đừng bấm chỉnh khi xe đang chạy
 
