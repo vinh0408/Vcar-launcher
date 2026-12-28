@@ -73,7 +73,7 @@ final class Addons {
             if (a.isEmpty() || b.isEmpty()) return "Không đọc được chữ ký APK";
             // chấp nhận khi có chứng chỉ chung (APK có thể mang cả lịch sử xoay khoá)
             for (String s : b) if (a.contains(s)) return null;
-            return "Chữ ký không trùng Lams Lab Launcher – đã xoá tệp";
+            return "Chữ ký không trùng Vcar Launcher – đã xoá tệp";
         } catch (Throwable t) { return "Không kiểm được chữ ký: " + t.getClass().getSimpleName(); }
     }
 }

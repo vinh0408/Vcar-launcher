@@ -54,7 +54,7 @@ jobs:
           else
             TAG="v${VERSION_NAME}"
           fi
-          APK_NAME="LamsLabLauncher-${TAG}-release.apk"
+          APK_NAME="VcarLauncher-${TAG}-release.apk"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -92,7 +92,7 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LamsLabLauncher-${{ steps.meta.outputs.tag }}-release
+          name: VcarLauncher-${{ steps.meta.outputs.tag }}-release
           path: |
             ${{ steps.meta.outputs.apk_name }}
             ${{ steps.meta.outputs.apk_name }}.sha256
@@ -109,7 +109,7 @@ jobs:
           SHA256=$(cut -d ' ' -f 1 "${APK_NAME}.sha256")
           SIZE=$(du -h "${APK_NAME}" | cut -f 1)
           cat > release-notes.md <<EOF
-          ## Lams Lab Launcher ${TAG}
+          ## Vcar Launcher ${TAG}
 
           - **Version:** \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`)
           - **Build:** Release (\`d8 --release\`, zipaligned, signed & verified for minSdk 21+)
@@ -130,11 +130,11 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" "${APK_NAME}.sha256" --clobber
-            gh release edit "$TAG" --title "Lams Lab Launcher ${TAG}" --notes-file release-notes.md
+            gh release edit "$TAG" --title "Vcar Launcher ${TAG}" --notes-file release-notes.md
           else
             gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" \
               --target "$GITHUB_SHA" \
-              --title "Lams Lab Launcher ${TAG}" \
+              --title "Vcar Launcher ${TAG}" \
               --notes-file release-notes.md \
               $EXTRA_FLAGS
           fi

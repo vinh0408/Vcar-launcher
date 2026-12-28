@@ -4589,7 +4589,7 @@ public class HomeActivity extends Activity {
     private void askMediaAccess() {
         new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Kết nối nhạc")
-                .setMessage("Để hiện tên bài, ảnh bìa và điều khiển nhạc (Spotify, YouTube Music, Zing MP3, Bluetooth…), hãy bật \"Lams Lab Launcher\" trong mục Truy cập thông báo.")
+                .setMessage("Để hiện tên bài, ảnh bìa và điều khiển nhạc (Spotify, YouTube Music, Zing MP3, Bluetooth…), hãy bật \"Vcar Launcher\" trong mục Truy cập thông báo.")
                 .setPositiveButton("Mở cài đặt", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         startSafe(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
@@ -6408,7 +6408,7 @@ public class HomeActivity extends Activity {
 
     private void openA11ySettings() {
         if (KeyService.tryEnable(this)) { Toast.makeText(this, "Đã bật dịch vụ phím vô lăng", Toast.LENGTH_LONG).show(); refreshSettings(); return; }
-        Toast.makeText(this, "Chọn \"Lams Lab Launcher – phím vô lăng\" rồi bật lên", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Chọn \"Vcar Launcher – phím vô lăng\" rồi bật lên", Toast.LENGTH_LONG).show();
         startSafe(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
 
@@ -11179,7 +11179,7 @@ public class HomeActivity extends Activity {
             if (prefs.getBoolean("usb_asked", false) && !shouldShowRequestPermissionRationale(storagePerm())) {
                 // Đã bị từ chối hẳn: mở trang quyền của app.
                 startSafe(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-                Toast.makeText(this, "Bật quyền \"Ảnh / Bộ nhớ\" cho Lams Lab Launcher", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Bật quyền \"Ảnh / Bộ nhớ\" cho Vcar Launcher", Toast.LENGTH_LONG).show();
                 return;
             }
             prefs.edit().putBoolean("usb_asked", true).apply();
@@ -12267,13 +12267,13 @@ public class HomeActivity extends Activity {
             int rs = prefs.getInt("root_state", 0);   // 0 chưa kiểm · 1 có · 2 không
             row(s, R.drawable.ic_map, rs == 1 ? 0xFF22C55E : rs == 2 ? 0xFFE5484D : 0xFF8A94A3, "Quyền root cho TaskView",
                     rs == 1 ? "Đã có quyền root · chạm để kiểm lại"
-                            : rs == 2 ? "Chưa có · chạm › Magisk › Siêu người dùng › bật Lams Lab Launcher"
+                            : rs == 2 ? "Chưa có · chạm › Magisk › Siêu người dùng › bật Vcar Launcher"
                                       : "Chạm để kiểm / xin quyền root",
                     new Runnable() { public void run() { checkRootForTask(); } });
         }
         boolean ks = KeyService.enabled(this);
         row(s, R.drawable.ic_car, ks ? 0xFF22C55E : 0xFFE5484D, "Bắt phím vô lăng toàn cục",
-                ks ? "Đã bật · chạm để mở cài đặt Trợ năng" : "Chưa bật · chạm › Trợ năng › bật \"Lams Lab Launcher – phím vô lăng\"",
+                ks ? "Đã bật · chạm để mở cài đặt Trợ năng" : "Chưa bật · chạm › Trợ năng › bật \"Vcar Launcher – phím vô lăng\"",
                 new Runnable() { public void run() { openA11ySettings(); } });
         toggleRow(s, R.drawable.ic_music, 0xFF2E7D32, "Mở nhạc ẩn khi khởi động", "Lúc bật xe, app nhạc chạy ngầm, không hiện lên màn hình (cần root)",
                 prefs.getBoolean("silent_start", true), new Runnable() {
@@ -12416,7 +12416,7 @@ public class HomeActivity extends Activity {
         }
         row(s, R.drawable.ic_settings, 0xFF8A94A3, "Nâng cao", "Gemini, dò tín hiệu xe, hiệu chỉnh OBD, nguồn thông tin đường", new Runnable() { public void run() { setSettingsAdv(true); } });
 
-        TextView ver = tv("Lams Lab Launcher " + appVersionName(), 14, pal.muted, inter);
+        TextView ver = tv("Vcar Launcher " + appVersionName(), 14, pal.muted, inter);
         c[2].addView(ver, llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16, 0));
 
         final int y = settingsScrollY;
@@ -12763,7 +12763,7 @@ public class HomeActivity extends Activity {
                 } else {
                     Intent mg = getPackageManager().getLaunchIntentForPackage(MAGISK_PKG);
                     if (mg != null) {
-                        Toast.makeText(HomeActivity.this, "Chưa có quyền root. Trong Magisk: tab Siêu người dùng (khiên) › bật Lams Lab Launcher, rồi quay lại chạm kiểm lại", Toast.LENGTH_LONG).show();
+                        Toast.makeText(HomeActivity.this, "Chưa có quyền root. Trong Magisk: tab Siêu người dùng (khiên) › bật Vcar Launcher, rồi quay lại chạm kiểm lại", Toast.LENGTH_LONG).show();
                         try { startActivity(mg.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignore) { }
                     } else {
                         installMagisk();
@@ -12819,7 +12819,7 @@ public class HomeActivity extends Activity {
             handler.post(new Runnable() { public void run() {
                 magiskBusy = false;
                 Toast.makeText(HomeActivity.this, fe != null ? fe
-                        : "Đã cài Magisk. Mở Magisk › tab Siêu người dùng (khiên) › bật Lams Lab Launcher, rồi chạm \"Quyền root cho TaskView\" để kiểm lại", Toast.LENGTH_LONG).show();
+                        : "Đã cài Magisk. Mở Magisk › tab Siêu người dùng (khiên) › bật Vcar Launcher, rồi chạm \"Quyền root cho TaskView\" để kiểm lại", Toast.LENGTH_LONG).show();
             } });
         } }).start();
     }
@@ -22475,7 +22475,7 @@ public class HomeActivity extends Activity {
         if (!hasSysInstall() && !canInstallApk()) {
             try {
                 startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName())));
-                Toast.makeText(this, "Hãy bật \"Cho phép từ nguồn này\" cho Lams Lab Launcher rồi quay lại bấm Cập nhật lần nữa.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Hãy bật \"Cho phép từ nguồn này\" cho Vcar Launcher rồi quay lại bấm Cập nhật lần nữa.", Toast.LENGTH_LONG).show();
             } catch (Throwable t) {
                 Toast.makeText(this, "Hãy cho phép cài ứng dụng từ nguồn này trong Cài đặt Android rồi bấm lại.", Toast.LENGTH_LONG).show();
             }
@@ -22499,7 +22499,7 @@ public class HomeActivity extends Activity {
         box.addView(msg);
         box.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
         final boolean[] alive = {true};
-        final AlertDialog dlg = new AlertDialog.Builder(this, dialogTheme()).setTitle("Cập nhật Lams Lab Launcher")
+        final AlertDialog dlg = new AlertDialog.Builder(this, dialogTheme()).setTitle("Cập nhật Vcar Launcher")
                 .setView(box).setCancelable(false)
                 .setNegativeButton("Huỷ", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {

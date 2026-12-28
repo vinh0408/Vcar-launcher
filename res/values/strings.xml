@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lams Lab Launcher</string>
+    <string name="app_name">Vcar Launcher</string>
     <string name="media_service">Đọc bài nhạc đang phát</string>
-    <string name="key_service">Lams Lab Launcher – phím vô lăng</string>
+    <string name="key_service">Vcar Launcher – phím vô lăng</string>
     <string name="key_service_desc">Bắt phím vô lăng toàn cục để gán hành động điều khiển nhạc, trợ lý và dẫn đường. Không đọc nội dung màn hình ứng dụng khác.</string>
 </resources>

@@ -5,6 +5,7 @@ test/out/
 *.idsig
 *.apk
 /LamsLabLauncher*.apk
+/VcarLauncher*.apk
 
 # Local secrets & keys (never commit)
 local.properties

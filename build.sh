@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build APK không cần Android Studio: aapt + javac + dx/d8 + zipalign + apksigner
-#   ./build.sh            – LamsLabLauncher.apk (mặc định)
-#   ./build.sh --release  – LamsLabLauncher-release.apk (tối ưu d8 --release, hỗ trợ KEYSTORE_FILE/OUT_APK)
+#   ./build.sh            – VcarLauncher.apk (mặc định)
+#   ./build.sh --release  – VcarLauncher-release.apk (tối ưu d8 --release, hỗ trợ KEYSTORE_FILE/OUT_APK)
 set -e
 cd "$(dirname "$0")"
 BUILD_TYPE=${BUILD_TYPE:-debug}
@@ -28,18 +28,18 @@ AAPT=$(tool aapt); ZIPALIGN=$(tool zipalign); APKSIGNER=$(tool apksigner); D8=$(
 SERVICE='<service android:name=".MediaListener" android:label="@string/media_service" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service><service android:name=".KeyService" android:label="@string/key_service" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml/key_service" /></service>'
 if [ "$BUILD_TYPE" = "release" ]; then
   KS_FILE=${KEYSTORE_FILE:-release.keystore}
-  KS_PASS=${KEYSTORE_PASS:-lamslab}
-  KS_ALIAS=${KEY_ALIAS:-lamslab}
+  KS_PASS=${KEYSTORE_PASS:-vcarlauncher}
+  KS_ALIAS=${KEY_ALIAS:-vcarlauncher}
   KS_KEY_PASS=${KEY_PASS:-$KS_PASS}
-  KS_DNAME=${KEY_DNAME:-CN=Lams Lab Launcher}
-  DEFAULT_OUT=LamsLabLauncher-release.apk
+  KS_DNAME=${KEY_DNAME:-CN=Vcar Launcher}
+  DEFAULT_OUT=VcarLauncher-release.apk
 else
   KS_FILE=${KEYSTORE_FILE:-debug.keystore}
   KS_PASS=${KEYSTORE_PASS:-android}
   KS_ALIAS=${KEY_ALIAS:-carlauncher}
   KS_KEY_PASS=${KEY_PASS:-$KS_PASS}
-  KS_DNAME=${KEY_DNAME:-CN=Car Launcher}
-  DEFAULT_OUT=LamsLabLauncher.apk
+  KS_DNAME=${KEY_DNAME:-CN=Vcar Launcher}
+  DEFAULT_OUT=VcarLauncher.apk
 fi
 [ -f "$KS_FILE" ] || keytool -genkeypair -keystore "$KS_FILE" -storepass "$KS_PASS" -keypass "$KS_KEY_PASS" \
   -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "$KS_DNAME" >/dev/null 2>&1
