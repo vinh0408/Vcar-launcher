@@ -72,7 +72,8 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
     private VirtualDisplay vd;
     private volatile int displayId;
     private int dispW, dispH;
-    private final int dpi;
+    private int dpi;
+    private int dpiPct;
     private float pxScale = 1f;
     private Surface surface;
     private String pkg, pendingPkg;
@@ -94,12 +95,27 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         listener = l;
         // Màn ảo mật độ thấp hơn → chữ/nút/biển rẽ của app nhỏ lại, thấy nhiều bản đồ hơn
         int pct = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getInt("taskview_dpi_pct", 70);
-        if (pct < 50 || pct > 100) pct = 70;
+        if (pct < 50 || pct > 110) pct = 70;
+        dpiPct = pct;
         dpi = Math.max(120, c.getResources().getDisplayMetrics().densityDpi * pct / 100);
         setBackgroundColor(Color.BLACK);
         sv = new SurfaceView(c);
         sv.getHolder().addCallback(this);
         addView(sv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Trả phần trăm DPI hiện tại của ô nhúng (50..110). */
+    public int getDpiPct() { return dpiPct; }
+
+    /** Đổi mật độ chữ/nút của ô nhúng ngay lập tức (không cần khởi động lại app). */
+    public void setDpiPct(int pct) {
+        if (pct < 50) pct = 50;
+        if (pct > 110) pct = 110;
+        dpiPct = pct;
+        dpi = Math.max(120, getContext().getResources().getDisplayMetrics().densityDpi * pct / 100);
+        if (vd != null && dispW > 0 && dispH > 0) {
+            try { vd.resize(dispW, dispH, dpi); } catch (Throwable e) { Log.w(TAG, "setDpiPct resize lỗi: " + e); }
+        }
     }
 
     // ───────────────────────── API cho HomeActivity ─────────────────────────
@@ -534,9 +550,22 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         if (s != null) { try { s.close(); } catch (Throwable ignored) { } }
     }
 
-    /** Chạy TaskServer dưới root. Chuỗi lệnh chỉ chứa đường dẫn APK (do hệ thống cấp) và uid số. */
+    /** Thử khởi chạy TaskServer qua ADB nội bộ (127.0.0.1:5555) cho máy chưa root (vd Carlinkit Tbox Ultra 2). Trả về null nếu thành công. */
+    public static String tryStartViaAdb(Context c) {
+        if (c == null) return "Thiếu Context";
+        String apk = c.getApplicationInfo().sourceDir;
+        String cmd = AdbLocalClient.buildTaskServerShellCmd(apk, android.os.Process.myUid());
+        if (cmd.length() == 0) return "Đường dẫn APK không hợp lệ";
+        if (!AdbLocalClient.isPortOpen(AdbLocalClient.DEFAULT_PORT, 400)) {
+            return "Cổng ADB nội bộ 5555 chưa mở (hãy chạy 'adb tcpip 5555' hoặc bật Gỡ lỗi ADB qua mạng)";
+        }
+        return AdbLocalClient.runShell(c.getFilesDir(), AdbLocalClient.DEFAULT_PORT, cmd, 4000);
+    }
+
+    /** Chạy TaskServer dưới root; nếu máy chưa root thì tự thử dự phòng qua ADB nội bộ (127.0.0.1:5555). */
     private void launchServer() {
         synchronized (SERVER_LOCK) {
+            boolean suOk = false;
             try {
                 String apk = getContext().getApplicationInfo().sourceDir;
                 // 2.1.44: đường dẫn Android 11+ có "~~" (/data/app/~~xxx==/pkg-yyy==/base.apk) – trước đây bị chặn nên su không bao giờ được gọi
@@ -551,10 +580,25 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
                 ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
                 pb.redirectErrorStream(true);
                 suProc = pb.start();
-                Log.i(TAG, "đã gọi su để chạy TaskServer");
+                try { Thread.sleep(200); } catch (InterruptedException ignored) { }
+                try {
+                    int code = suProc.exitValue();
+                    Log.w(TAG, "su thoát sớm với mã " + code);
+                } catch (IllegalThreadStateException alive) {
+                    suOk = true;
+                    Log.i(TAG, "đã gọi su để chạy TaskServer");
+                }
             } catch (Throwable e) {
                 Log.w(TAG, "không chạy được su: " + e);
-                RootWatch.suFailed();
+            }
+            if (!suOk) {
+                String adbErr = tryStartViaAdb(getContext());
+                if (adbErr == null) {
+                    Log.i(TAG, "đã khởi chạy TaskServer qua ADB TCP 127.0.0.1:5555 (không cần root)");
+                } else {
+                    Log.w(TAG, "ADB dự phòng không khả dụng: " + adbErr);
+                    RootWatch.suFailed();
+                }
             }
         }
     }

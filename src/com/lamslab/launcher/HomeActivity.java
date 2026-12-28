@@ -356,10 +356,26 @@ public class HomeActivity extends Activity {
         }
     };
 
+    private NavOverlay navOverlay;
+
+    private boolean navOverlayOn() {
+        return prefs != null && prefs.getBoolean("nav_overlay_on", true);
+    }
+
+    private void syncNavOverlay() {
+        if (uiVisible || !navOverlayOn() || MediaListener.current == null || !NavOverlay.canDraw(this)) {
+            if (navOverlay != null) navOverlay.hide();
+            return;
+        }
+        if (navOverlay == null) navOverlay = new NavOverlay(this);
+        navOverlay.showOrUpdate(MediaListener.current, pal, cardR());
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         uiVisible = true;
+        if (navOverlay != null) navOverlay.hide();
         screenOff = false;
         hideSystemUi();
         luxSensorOn();
@@ -371,7 +387,7 @@ public class HomeActivity extends Activity {
         resendParkPending();
         checkHolidayChange();
         setupMedia();
-        MediaListener.onChange = new Runnable() { public void run() { updateNav(); } };
+        MediaListener.onChange = new Runnable() { public void run() { updateNav(); syncNavOverlay(); } };
         updateNav();
         startLocation();
         updateCarBadge();
@@ -422,6 +438,7 @@ public class HomeActivity extends Activity {
         rwStillSince = 0;   // 2.3.25: rời màn chính → đếm đứng yên lại từ đầu, huỷ hộp đếm ngược
         if (rwDlg != null) { try { rwDlg.dismiss(); } catch (Throwable ignore) { } rwDlg = null; }
         uiVisible = false;
+        syncNavOverlay();
         if (holidayFx != null) holidayFx.setPaused(true);
         if (sideFxView != null) sideFxView.stopNow();
         syncAudioTap();   // 2.3.63: rời màn chính thì nhả Visualizer ngay
@@ -445,6 +462,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (navOverlay != null) { navOverlay.hide(); navOverlay = null; }
         RootWatch.onSuFail = null; handler.removeCallbacks(rwPeriodic); rwScheduled = false;   // 2.3.25
         try { if (rwDlg != null) rwDlg.dismiss(); } catch (Throwable ignored) { } rwDlg = null;
         if (bleScanning) bleStop(SystemClock.elapsedRealtime(), false);   // 2.1.78 (QA)
@@ -1992,34 +2010,142 @@ public class HomeActivity extends Activity {
         if (screenCap != null) screenCap.reattachFallbackIfNeeded();   // 2.1.79
     }
 
-    /** 2.3.0 Chế độ Lái: tái dùng thẻ lật (mặt Bản đồ, khung dọc), cụm OBD (dựng dọc) và mặt YouTube tách ra khung lớn bên phải. */
+    private int driveLayoutId() {
+        return DriveLayout.clampLayout(prefs.getInt("drive_layout", DriveLayout.LAYOUT_THREE));
+    }
+
+    private int driveSplitPct(int layoutId) {
+        return DriveLayout.clampSplitPct(prefs.getInt("drive_split_pct_" + layoutId, DriveLayout.defaultSplitPct(layoutId)));
+    }
+
+    private void pickDriveLayoutDialog() {
+        final int cur = driveLayoutId();
+        String[] items = new String[DriveLayout.COUNT + 1];
+        for (int i = 0; i < DriveLayout.COUNT; i++) {
+            items[i] = (i == cur ? "✓ " : "   ") + DriveLayout.NAMES[i];
+        }
+        items[DriveLayout.COUNT] = "↺ Đặt lại tỷ lệ khe mặc định";
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Bố cục Chế độ Lái")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        if (w == DriveLayout.COUNT) {
+                            prefs.edit().remove("drive_split_pct_" + cur).apply();
+                        } else {
+                            prefs.edit().putInt("drive_layout", w).apply();
+                        }
+                        build();
+                    }
+                }).show();
+    }
+
+    /** Khe kéo đổi tỷ lệ giữa 2 vùng trong Chế độ Lái (chỉ vẽ vạch xem trước khi kéo, thả tay mới resize VirtualDisplay). */
+    private void buildDriveSplitter(final DriveLayout.Bounds dl, final int y, final int h,
+                                    final int areaX, final int areaW) {
+        if (dl.splitterX <= 0) return;
+        final int handleW = 28;
+        final FrameLayout handle = new FrameLayout(this);
+        handle.setElevation(14);
+        handle.setContentDescription("Kéo trái/phải để đổi tỷ lệ chia màn hình");
+        View pill = new View(this);
+        pill.setBackground(round(pal.day ? 0x660F1722 : 0x66FFFFFF, 4, 0));
+        handle.addView(pill, new FrameLayout.LayoutParams(6, 72, Gravity.CENTER));
+
+        final View guide = new View(this);
+        guide.setBackgroundColor(pal.accent);
+        guide.setElevation(15);
+        guide.setVisibility(View.GONE);
+        stage.addView(guide, at(dl.splitterX - 2, y, 4, h));
+
+        final int[] curX = {dl.splitterX};
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float downRawX;
+            int startX;
+            boolean dragged;
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                float sc = Math.max(0.1f, stage.getScaleX());
+                if (a == MotionEvent.ACTION_DOWN) {
+                    downRawX = e.getRawX();
+                    startX = dl.splitterX;
+                    curX[0] = startX;
+                    dragged = false;
+                    guide.setX(startX - 2);
+                    guide.setVisibility(View.VISIBLE);
+                    return true;
+                }
+                if (a == MotionEvent.ACTION_MOVE) {
+                    int nx = Math.round(startX + (e.getRawX() - downRawX) / sc);
+                    nx = Math.max(dl.splitMinX, Math.min(dl.splitMaxX, nx));
+                    if (Math.abs(nx - startX) > 10) dragged = true;
+                    curX[0] = nx;
+                    guide.setX(nx - 2);
+                    return true;
+                }
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    guide.setVisibility(View.GONE);
+                    if (a == MotionEvent.ACTION_UP && dragged) {
+                        int newPct = DriveLayout.pctFromX(curX[0], areaX, areaW);
+                        prefs.edit().putInt("drive_split_pct_" + dl.layoutId, newPct).apply();
+                        build();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        stage.addView(handle, at(dl.splitterX - handleW / 2, y + (h - 140) / 2, handleW, 140));
+    }
+
+    /** 2.3.0 Chế độ Lái: hỗ trợ 5 bố cục chia màn hình + kéo khe giữa đổi tỷ lệ (bản đồ, cụm OBD, video/app). */
     private void buildDrive() {
         final int G = layoutGap(), M = layoutMargin(), rw = railW(), y = M, h = designH - 2 * M;
         contentX = rw + M;   // contentX/contentW giữ nguyên cho drawer/panel (luôn chừa menu trái)
         contentW = designW - contentX - M;
         tripTitle = null; tripSub = null;
         boolean railOff = railHidden();
-        // 2.3.4: ẩn menu → thẻ bản đồ bắt đầu từ x=M, rộng thêm rw; cột Xe và YouTube giữ nguyên chỗ
-        int mapX = railOff ? M : contentX;
-        int mapW = railOff ? 400 + rw : 400, carW = 300;
-        buildMusic(mapX, y, mapW, h);
-        int carX = contentX + 400 + G;
-        buildWeather(carX, y, carW, h);
-        int ytX = carX + carW + G;
-        aiPanelX = ytX;
+        int lid = driveLayoutId();
+        int spct = driveSplitPct(lid);
+        DriveLayout.Bounds dl = DriveLayout.compute(designW, contentX, M, G, rw, railOff, lid, spct);
+
+        buildMusic(dl.mapX, y, dl.mapW, h);
+        if (dl.showCar) {
+            buildWeather(dl.carX, y, dl.carW, h);
+        } else {
+            speedCard = null;
+        }
+        aiPanelX = dl.showYt ? dl.ytX : dl.mapX;
         if (faceSeg != null) faceSeg.setVisibility(View.GONE);
         if (faceMore != null) faceMore.setVisibility(View.GONE);
         if (faceExpand != null) faceExpand.setVisibility(View.GONE);
         if (ytFace != null) {
             detachView(ytFace);
-            stage.addView(ytFace, at(ytX, y, designW - M - ytX, h));
-            ytFace.setVisibility(View.VISIBLE);
+            if (dl.showYt && dl.ytW > 0) {
+                stage.addView(ytFace, at(dl.ytX, y, dl.ytW, h));
+                ytFace.setVisibility(View.VISIBLE);
+            } else {
+                ytFace.setVisibility(View.GONE);
+            }
         }
         showFace(1);
-        restoreEmbedded();   // app bản đồ dùng lần cuối (Google Maps / Waze)
+        restoreEmbedded();   // app bản đồ dùng lần cuối (Google Maps / Waze / app tùy chọn)
         if (!mapEmb.active()) mapsInTile(null);   // chưa có → mở sẵn Google Maps (TaskView)
-        restoreYt();
-        buildRailToggle(mapX, y, mapW, railOff);
+        if (dl.showYt) restoreYt();
+        buildRailToggle(dl.mapX, y, dl.mapW, railOff);
+
+        // Nút chọn nhanh 5 bố cục chia màn hình cạnh nút «/»
+        TextView layBtn = tv("⊞", 26, 0xFFFFFFFF, interBold);
+        layBtn.setGravity(Gravity.CENTER);
+        layBtn.setBackground(round(0xB3000000, 30, 0));
+        layBtn.setElevation(10);
+        layBtn.setContentDescription("Đổi bố cục chia màn hình");
+        layBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pickDriveLayoutDialog(); } });
+        stage.addView(layBtn, at(dl.mapX + dl.mapW - 16 - 60 - 10 - 60, y + 16, 60, 60));
+
+        int areaX = railOff ? M : contentX;
+        int areaW = Math.max(600, designW - M - areaX);
+        int dragRefW = (lid == DriveLayout.LAYOUT_THREE) ? (areaW - dl.carW - 2 * G) : (areaW - G);
+        buildDriveSplitter(dl, y, h, areaX, dragRefW);
     }
 
     /** 2.3.4: pref "drive_rail_hidden" (chỉ có tác dụng khi Chế độ Lái). */
@@ -2567,7 +2693,33 @@ public class HomeActivity extends Activity {
         if (i == BG_CUSTOM && !new File(getFilesDir(), "bg_custom.jpg").exists()) i = 0;
         return Math.max(0, Math.min(BG_NAMES.length - 1, i));
     }
-    private int bgBlur() { int i = bgIndex(); return prefs.getInt("bg_blur", i == 0 ? 100 : 0); }
+    private long deviceRamMb() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) {
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                return mi.totalMem / (1024L * 1024L);
+            }
+        } catch (Throwable ignored) { }
+        return 0L;
+    }
+
+    private int perfTier() {
+        String mode = prefs != null ? prefs.getString("perf_mode", PerfProfile.MODE_AUTO) : PerfProfile.MODE_AUTO;
+        boolean lowRam = false;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) lowRam = am.isLowRamDevice();
+        } catch (Throwable ignored) { }
+        return PerfProfile.resolveTier(mode, deviceRamMb(), lowRam);
+    }
+
+    private int bgBlur() {
+        if (!PerfProfile.allowBlur(perfTier())) return 0;
+        int i = bgIndex();
+        return prefs.getInt("bg_blur", i == 0 ? 100 : 0);
+    }
     private int bgDim() {
         int d = prefs.getInt("bg_dim", -1);
         return d >= 0 ? d : Math.round(((pal.overlay >>> 24) & 0xFF) * 100f / 255f);
@@ -3562,7 +3714,37 @@ public class HomeActivity extends Activity {
         if (emb) pauseYoutube();
     }
 
-    /** Thanh nhỏ bán trong suốt: ◀ Back · ⤢/⤡ phóng/thu · (Bản đồ: nút "Bản đồ" | YouTube: ✕). Vùng bấm 52px. */
+    /** Chọn bất kỳ ứng dụng nào đã cài để chạy trong ô nhúng. */
+    private void pickEmbedApp(final Embed e) {
+        if (apps == null || apps.isEmpty()) return;
+        final List<AppEntry> list = new ArrayList<AppEntry>(apps);
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i).label;
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle(e.map ? "Chọn ứng dụng cho ô Bản đồ" : "Chọn ứng dụng cho ô phụ")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        String pkg = list.get(w).pkg;
+                        if (!e.map) prefs.edit().putString("yt_pkg", pkg).apply();
+                        openEmbed(e, pkg);
+                    }
+                }).show();
+    }
+
+    /** Xoay vòng cỡ chữ/DPI riêng cho ô nhúng hiện tại (55% → 70% → 85% → 100%). */
+    private void cycleEmbedDpi(Embed e) {
+        if (e == null || e.host == null || !e.active()) return;
+        int[] steps = {55, 70, 85, 100};
+        int cur = e.host.getDpiPct();
+        int next = steps[0];
+        for (int s : steps) { if (s > cur + 2) { next = s; break; } }
+        e.host.setDpiPct(next);
+        String pk = e.host.pkg();
+        if (pk != null && pk.length() > 0) prefs.edit().putInt("tile_dpi_" + pk, next).apply();
+        Toast.makeText(this, "Cỡ chữ ô ứng dụng: " + next + "%", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Thanh nhỏ bán trong suốt: ◀ Back · ⇄ đổi app (giữ: chọn bất kỳ) · A± phóng chữ · ⤢/⤡ phóng/thu · ✕. Vùng bấm 52px. */
     private void buildBar(final Embed e) {
         // 2.3.7: thanh nằm TRÊN app nhúng, chạm vào là chặn cha (stage/lật mặt) cướp cử chỉ giữa chừng → hết "bấm không ăn"
         e.bar = new LinearLayout(this) {
@@ -3584,11 +3766,17 @@ public class HomeActivity extends Activity {
         back.setContentDescription("Quay lại trong app");
         back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (e.host != null) e.host.back(); } });
         e.bar.addView(back, new LinearLayout.LayoutParams(56, 56));
-        TextView swap = tv("⇄", 28, 0xFFFFFFFF, interBold);   // 2.3.1: đổi app trong khung
+        TextView swap = tv("⇄", 28, 0xFFFFFFFF, interBold);   // 2.3.1: đổi app trong khung (giữ lâu: chọn app bất kỳ)
         swap.setGravity(Gravity.CENTER);
-        swap.setContentDescription(e.map ? "Đổi Google Maps / Waze" : "Đổi YouTube / YouTube Music");
+        swap.setContentDescription(e.map ? "Đổi Google Maps / Waze (giữ để chọn app khác)" : "Đổi YouTube / YouTube Music (giữ để chọn app khác)");
         swap.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { swapEmbedApp(e); } });
+        swap.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { pickEmbedApp(e); return true; } });
         e.bar.addView(swap, new LinearLayout.LayoutParams(56, 56));
+        TextView zoom = tv("A±", 20, 0xFFFFFFFF, interBold);
+        zoom.setGravity(Gravity.CENTER);
+        zoom.setContentDescription("Chỉnh cỡ chữ trong ô ứng dụng");
+        zoom.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { cycleEmbedDpi(e); } });
+        e.bar.addView(zoom, new LinearLayout.LayoutParams(52, 56));
         e.fsBtn = new FrameLayout(this);
         e.fsBtn.setContentDescription("Phóng to / thu nhỏ");
         e.fsBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
@@ -4355,17 +4543,132 @@ public class HomeActivity extends Activity {
         prefs.edit().putString("quick_apps", a.toString()).apply();
     }
 
+    private List<AppPairs.Pair> loadAppPairs() {
+        String raw = prefs.getString("app_pairs_json", null);
+        if (raw == null) return AppPairs.defaults();
+        return AppPairs.fromJson(raw);
+    }
+
+    private void saveAppPairs(List<AppPairs.Pair> pairs) {
+        prefs.edit().putString("app_pairs_json", AppPairs.toJson(pairs)).apply();
+    }
+
+    private void launchAppPair(AppPairs.Pair pair) {
+        if (pair == null || !pair.valid()) return;
+        if (!isInstalled(pair.leftPkg) && !isInstalled(pair.rightPkg)) {
+            Toast.makeText(this, "Cả 2 ứng dụng trong cụm chưa được cài đặt", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit()
+                .putInt("drive_layout", pair.layoutId)
+                .putString("yt_pkg", pair.rightPkg)
+                .putBoolean("drive_mode", true)
+                .putBoolean("drive_rail_hidden", true)
+                .apply();
+        closeDrawer(); closePanel();
+        build();
+        final String lPkg = pair.leftPkg, rPkg = pair.rightPkg;
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                if (isInstalled(lPkg)) openEmbed(mapEmb, lPkg);
+                if (isInstalled(rPkg)) openEmbed(ytEmb, rPkg);
+            }
+        }, 120);
+    }
+
+    private void showAppPairsDialog() {
+        final List<AppPairs.Pair> pairs = loadAppPairs();
+        String[] items = new String[pairs.size() + 2];
+        for (int i = 0; i < pairs.size(); i++) {
+            AppPairs.Pair p = pairs.get(i);
+            items[i] = "⊞ " + p.name;
+        }
+        items[pairs.size()] = "+ Tạo cụm ứng dụng mới…";
+        items[pairs.size() + 1] = "⚙ Xem / đóng app đang chạy trong ô";
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Cụm ứng dụng (1 chạm chia màn hình)")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        if (w < pairs.size()) launchAppPair(pairs.get(w));
+                        else if (w == pairs.size()) createAppPairDialog();
+                        else showRunningTilesDialog();
+                    }
+                })
+                .setNeutralButton("Khôi phục mặc định", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        prefs.edit().remove("app_pairs_json").apply();
+                        Toast.makeText(HomeActivity.this, "Đã khôi phục cụm ứng dụng mặc định", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void createAppPairDialog() {
+        if (apps == null || apps.size() < 2) return;
+        final List<AppEntry> list = new ArrayList<AppEntry>(apps);
+        final String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i).label;
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Bước 1/2: Chọn ứng dụng ô trái")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w1) {
+                        final AppEntry left = list.get(w1);
+                        new AlertDialog.Builder(HomeActivity.this, dialogTheme())
+                                .setTitle("Bước 2/2: Chọn ứng dụng ô phải")
+                                .setItems(labels, new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface d2, int w2) {
+                                        AppEntry right = list.get(w2);
+                                        if (left.pkg.equals(right.pkg)) {
+                                            Toast.makeText(HomeActivity.this, "Hãy chọn 2 ứng dụng khác nhau", Toast.LENGTH_SHORT).show();
+                                            return;
+                                        }
+                                        AppPairs.Pair np = new AppPairs.Pair(left.label + " + " + right.label,
+                                                left.pkg, right.pkg, DriveLayout.LAYOUT_2_1);
+                                        saveAppPairs(AppPairs.addPair(loadAppPairs(), np));
+                                        Toast.makeText(HomeActivity.this, "Đã lưu cụm: " + np.name, Toast.LENGTH_SHORT).show();
+                                    }
+                                }).show();
+                    }
+                }).show();
+    }
+
+    private void showRunningTilesDialog() {
+        final List<String> titles = new ArrayList<String>();
+        final List<Embed> targets = new ArrayList<Embed>();
+        if (mapEmb.active()) {
+            titles.add("Đóng ô trái: " + mapEmb.host.pkg());
+            targets.add(mapEmb);
+        }
+        if (ytEmb.active()) {
+            titles.add("Đóng ô phải: " + ytEmb.host.pkg());
+            targets.add(ytEmb);
+        }
+        if (titles.isEmpty()) {
+            Toast.makeText(this, "Không có ứng dụng nào đang chạy trong ô chia màn hình", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        titles.add("✕ Đóng tất cả ô ứng dụng");
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Ứng dụng đang chạy trong ô")
+                .setItems(titles.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        if (w < targets.size()) closeEmbed(targets.get(w), true);
+                        else { closeEmbed(mapEmb, true); closeEmbed(ytEmb, true); }
+                    }
+                }).show();
+    }
+
     private void fillApps() {
         if (appsRow == null) return;
         appsRow.removeAllViews();
         final List<String> keys = quickList();
         List<AppEntry> list = new ArrayList<AppEntry>();
         for (String k : keys) { AppEntry e = findApp(k); if (e != null) list.add(e); }
-        // 2.1.56: chỉ icon, không chữ – 1 hàng trong thanh dưới
+        // 2.1.56: chỉ icon, không chữ – 1 hàng trong thanh dưới (+ Cụm ứng dụng & Tất cả ứng dụng)
         boolean plus = list.size() < QUICK_MAX;
-        int tiles = list.size() + 1 + (plus ? 1 : 0);
+        int tiles = list.size() + 2 + (plus ? 1 : 0);
         final int cols = tiles, rows = 1;
-        int ics = 46;
+        int ics = compactMode() ? 40 : 46;
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         appsRow.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -4400,6 +4703,20 @@ public class HomeActivity extends Activity {
                     ic.setPadding(ics / 4, ics / 4, ics / 4, ics / 4);
                     tile.setContentDescription("Tất cả ứng dụng");
                     tile.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openDrawer(); } });
+                    tile.setOnLongClickListener(new View.OnLongClickListener() {
+                        public boolean onLongClick(View v) { showRunningTilesDialog(); return true; }
+                    });
+                } else if (i == tiles - 2) {
+                    tile.removeAllViews();
+                    TextView pairBtn = tv("⊞", 24, pal.accent, interBold);
+                    pairBtn.setGravity(Gravity.CENTER);
+                    pairBtn.setBackground(round(pal.btn, ics / 3, pal.border));
+                    tile.addView(pairBtn, llp(ics, ics, 0, 0));
+                    tile.setContentDescription("Cụm ứng dụng chia màn hình");
+                    tile.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showAppPairsDialog(); } });
+                    tile.setOnLongClickListener(new View.OnLongClickListener() {
+                        public boolean onLongClick(View v) { showRunningTilesDialog(); return true; }
+                    });
                 } else {
                     ic.setImageResource(R.drawable.ic_plus);
                     ic.setColorFilter(pal.muted, PorterDuff.Mode.SRC_IN);
@@ -12119,6 +12436,33 @@ public class HomeActivity extends Activity {
                 flatStyle(), new Runnable() {
             public void run() { prefs.edit().putBoolean("ui_flat", !flatStyle()).apply(); build(); }
         });
+        String pm = prefs.getString("perf_mode", PerfProfile.MODE_AUTO);
+        int pi = 0;
+        for (int i = 0; i < PerfProfile.MODES.length; i++) if (PerfProfile.MODES[i].equals(pm)) pi = i;
+        segRow(s, R.drawable.ic_spark, 0xFF22C55E, "Chế độ hiệu năng (" + PerfProfile.tierLabel(perfTier()) + ")",
+                PerfProfile.MODE_LABELS, pi, new SegCallback() {
+            public void picked(int i) { prefs.edit().putString("perf_mode", PerfProfile.MODES[i]).apply(); build(); }
+        });
+        toggleRow(s, R.drawable.ic_nav, 0xFF3DA9FC, "Thẻ chỉ đường nổi khi ở app khác",
+                navOverlayOn()
+                        ? (NavOverlay.canDraw(this) ? "Đang bật · hiện hướng rẽ góc trên khi mở app khác" : "Chưa cấp quyền Vẽ đè ứng dụng · chạm để cấp")
+                        : "Đang tắt",
+                navOverlayOn() && NavOverlay.canDraw(this), new Runnable() {
+            public void run() {
+                if (!NavOverlay.canDraw(HomeActivity.this)) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                        Toast.makeText(HomeActivity.this, "Bật \"Hiển thị trên các ứng dụng khác\" cho Vcar Launcher", Toast.LENGTH_LONG).show();
+                    } catch (Throwable ignored) { }
+                    return;
+                }
+                prefs.edit().putBoolean("nav_overlay_on", !navOverlayOn()).apply();
+                refreshSettings();
+            }
+        });
+        row(s, R.drawable.ic_settings, 0xFF0EA5E9, "Thiết bị & đặc quyền (Root / ADB)",
+                Build.MODEL + " · Android " + Build.VERSION.RELEASE + " · " + (deviceRamMb() > 0 ? (Math.round(deviceRamMb() / 102.4f) / 10f) + " GB RAM" : ""),
+                new Runnable() { public void run() { showDeviceCapabilitiesDialog(); } });
         row(s, R.drawable.ic_spark, pal.accent, "Hiệu ứng nhạc", MusicFxLogic.modeLabel(musicFxMode()), new Runnable() {
             public void run() { pickMusicFxDialog(); }
         });
@@ -12992,6 +13336,66 @@ public class HomeActivity extends Activity {
     private void nightToneRow(LinearLayout card) {
         toneRow(card, R.drawable.ic_sun, 0xFF6366F1, "Phong cách ban đêm",
                 Palette.NIGHT_TONE_NAMES, Palette.NIGHT_TONES, "night_tone", false);
+    }
+
+    /** Màn chẩn đoán thiết bị & đặc quyền (hữu ích cho Android AI Box như Carlinkit Tbox Ultra 2). */
+    private void showDeviceCapabilitiesDialog() {
+        final boolean sys = hasSysInstall();
+        final boolean rootOk = prefs.getInt("root_state", 0) == 1;
+        final boolean notifOk = MediaListener.isConnected();
+        final boolean overlayOk = NavOverlay.canDraw(this);
+        final long ramMb = deviceRamMb();
+        final int tier = perfTier();
+        new Thread(new Runnable() {
+            public void run() {
+                final boolean adbOpen = AdbLocalClient.isPortOpen(AdbLocalClient.DEFAULT_PORT, 350);
+                final String mode = sys ? "Đầy đủ (System priv-app)"
+                        : rootOk ? "Đầy đủ (Root)"
+                        : adbOpen ? "Chia màn hình app thật (ADB TCP 5555)"
+                        : "Cơ bản (Standard – chưa bật Root/ADB)";
+                final String msg = "Thiết bị: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
+                        + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                        + "RAM: " + (ramMb > 0 ? (Math.round(ramMb / 102.4f) / 10f) + " GB" : "Không rõ")
+                        + " · Hiệu năng: " + PerfProfile.tierLabel(tier) + "\n\n"
+                        + "Mức đặc quyền hiện tại:\n• " + mode + "\n\n"
+                        + "• Quyền Hệ thống (priv-app): " + (sys ? "✓ Có" : "— Chưa") + "\n"
+                        + "• Quyền Root (Magisk/su): " + (rootOk ? "✓ Có" : "— Chưa") + "\n"
+                        + "• ADB nội bộ (127.0.0.1:5555): " + (adbOpen ? "✓ Đang mở" : "— Đang đóng") + "\n"
+                        + "• Truy cập thông báo (Nhạc / TBT): " + (notifOk ? "✓ Đã bật" : "— Chưa bật") + "\n"
+                        + "• Vẽ đè ứng dụng (Thẻ rẽ nổi): " + (overlayOk ? "✓ Đã bật" : "— Chưa bật") + "\n\n"
+                        + "Mẹo cho Android Box chưa root (vd Carlinkit Tbox Ultra 2):\n"
+                        + "Bật Gỡ lỗi USB / ADB qua mạng và chạy lệnh:\n"
+                        + "adb tcpip 5555\n"
+                        + "Sau đó bấm \"Khởi chạy TaskServer (ADB)\" để dùng chia màn hình app thật mà không cần root.";
+                handler.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        new AlertDialog.Builder(HomeActivity.this, dialogTheme())
+                                .setTitle("Thiết bị & đặc quyền")
+                                .setMessage(msg)
+                                .setPositiveButton("Khởi chạy TaskServer (ADB)", new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface d, int w) {
+                                        Toast.makeText(HomeActivity.this, "Đang kết nối ADB 127.0.0.1:5555…", Toast.LENGTH_SHORT).show();
+                                        new Thread(new Runnable() {
+                                            public void run() {
+                                                final String err = TaskViewHost.tryStartViaAdb(HomeActivity.this);
+                                                handler.post(new Runnable() {
+                                                    public void run() {
+                                                        Toast.makeText(HomeActivity.this,
+                                                                err == null ? "Đã khởi chạy TaskServer qua ADB thành công!" : err,
+                                                                Toast.LENGTH_LONG).show();
+                                                    }
+                                                });
+                                            }
+                                        }).start();
+                                    }
+                                })
+                                .setNegativeButton("Đóng", null)
+                                .show();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void accentRow(LinearLayout card) {
@@ -21309,6 +21713,50 @@ public class HomeActivity extends Activity {
 
     /** Lệnh điều khiển trong xe nói tự nhiên. Trả về câu xác nhận, hoặc null nếu không phải lệnh. */
     private String localCommand(String q) {
+        VoiceRouter.Match vm = VoiceRouter.route(q);
+        if (vm != null) {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            switch (vm.action) {
+                case VoiceRouter.ACT_VOL_UP:
+                    if (am != null) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+                    return vm.reply;
+                case VoiceRouter.ACT_VOL_DOWN:
+                    if (am != null) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+                    return vm.reply;
+                case VoiceRouter.ACT_VOL_MUTE:
+                    if (am != null) {
+                        if (Build.VERSION.SDK_INT >= 23) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI);
+                        else am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI);
+                    }
+                    return vm.reply;
+                case VoiceRouter.ACT_RADIO:
+                    closeAi();
+                    if (driveMode) setDriveMode(false);
+                    flipTo(4);
+                    try { RadioService.play(this, RadioLogic.findIndexById(RadioLogic.defaultStations(), vm.arg)); }
+                    catch (Throwable ignored) { }
+                    return vm.reply;
+                case VoiceRouter.ACT_TV_CHANNEL:
+                    if (playYoutubeAudio(vm.arg + " trực tiếp")) { closeAi(); return vm.reply; }
+                    break;
+                case VoiceRouter.ACT_DRIVE_MODE:
+                    closeAi(); setDriveMode(true); return vm.reply;
+                case VoiceRouter.ACT_HOME_MODE:
+                    closeAi(); closeDrawer(); closePanel(); setDriveMode(false); return vm.reply;
+                case VoiceRouter.ACT_CAMERA:
+                    closeAi(); showCamera(); return vm.reply;
+                case VoiceRouter.ACT_CAR_INFO:
+                    closeAi(); openPanel(0, true); return vm.reply;
+                case VoiceRouter.ACT_CONTROL_CENTER:
+                    closeAi(); openControlCenter(); return vm.reply;
+                case VoiceRouter.ACT_THEME_DARK:
+                    closeAi(); prefs.edit().putString("theme", "night").apply(); build(); return vm.reply;
+                case VoiceRouter.ACT_THEME_LIGHT:
+                    closeAi(); prefs.edit().putString("theme", "day").apply(); build(); return vm.reply;
+                case VoiceRouter.ACT_APP_PAIRS:
+                    closeAi(); showAppPairsDialog(); return vm.reply;
+            }
+        }
         String s = " " + q.toLowerCase(new Locale("vi", "VN")).replaceAll("[.,!?]", " ") + " ";
         boolean nav = s.matches(".*(dẫn đường|chỉ đường|đi về|về nhà|đến công ty|tới công ty|đi làm).*");
         if (nav && s.contains("về nhà")) { navigate("home"); return "Dạ, mở dẫn đường về nhà."; }
