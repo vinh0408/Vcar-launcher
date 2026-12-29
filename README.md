@@ -86,7 +86,7 @@ Repo có sẵn GitHub Actions workflow `.github/workflows/release-apk.yml` để
 3. Nếu dùng Android box chưa root (như Carlinkit Tbox Ultra 2) muốn nhúng app thật trong Chế độ Lái: bật Gỡ lỗi USB/ADB, chạy `adb tcpip 5555`, rồi vào **Cài đặt → Thiết bị & đặc quyền (Root / ADB) → Khởi chạy TaskServer (ADB)**.
 
 ## Key AI
-Các lệnh nhanh tiếng Việt (âm lượng, dẫn đường, mở nhạc, Radio/VOV, kênh VTV, Chế độ Lái, Camera, OBD, Trung tâm điều khiển, Sáng/Tối) hoạt động ngay không cần API key. Nếu muốn hỏi đáp AI mở rộng, tạo key miễn phí ở Google AI Studio rồi dán vào **Cài đặt > Trợ lý AI**.
+Các lệnh nhanh tiếng Việt (âm lượng, dẫn đường, mở nhạc, Radio/VOV, kênh VTV, Chế độ Lái, Camera, OBD, Trung tâm điều khiển, Sáng/Tối) hoạt động ngay không cần API key. Nếu muốn hỏi đáp AI mở rộng, tạo key ở Google AI Studio rồi dán vào **Cài đặt → Trợ lý AI → Gemini API key**, và chạm **Model Gemini** ngay bên dưới để chọn nhanh model 1 chạm (hoặc bấm **Tải từ API key** để lấy danh sách model khả dụng trực tiếp từ Google).
 
 ## Muốn vọc thêm
 Xem [docs/EXTENDING.md](docs/EXTENDING.md): thêm nguồn biển báo, hồ sơ xe khác, kịch bản nhắc, ngày lễ.

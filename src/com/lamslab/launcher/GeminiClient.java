@@ -16,8 +16,9 @@ import java.util.List;
  * Mọi lỗi trả về Reply có `error`, không ném ra ngoài.
  */
 final class GeminiClient {
-    static final String DEFAULT_MODEL = "gemini-flash-latest";
+    static final String DEFAULT_MODEL = GeminiModels.DEFAULT_MODEL;
     private static final String BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
+    private static final String LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100";
 
     static final class Turn {
         final String role, text;   // role: "user" | "model"
@@ -27,6 +28,55 @@ final class GeminiClient {
     static final class Reply {
         String text, error;
         int httpCode;
+    }
+
+    static final class ModelsResult {
+        List<GeminiModels.Option> models = new java.util.ArrayList<GeminiModels.Option>();
+        String error;
+        int httpCode;
+    }
+
+    /** Lấy danh sách model khả dụng theo API key (chạy ở luồng nền). */
+    static ModelsResult listModels(String key) {
+        ModelsResult r = new ModelsResult();
+        if (key == null || key.trim().length() == 0) {
+            r.error = "Chưa nhập Gemini API key";
+            return r;
+        }
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(LIST_URL).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("x-goog-api-key", key.trim());
+            r.httpCode = c.getResponseCode();
+            InputStream in = r.httpCode >= 400 ? c.getErrorStream() : c.getInputStream();
+            StringBuilder sb = new StringBuilder();
+            if (in != null) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                br.close();
+            }
+            if (r.httpCode >= 400) {
+                JSONObject res = sb.length() > 0 ? new JSONObject(sb.toString()) : new JSONObject();
+                JSONObject e = res.optJSONObject("error");
+                String msg = e != null ? e.optString("message", "") : "";
+                r.error = r.httpCode == 400 && msg.toLowerCase().contains("api key") ? "Gemini API key không hợp lệ"
+                        : r.httpCode == 403 ? "Key không có quyền truy cập (403)"
+                        : "Không tải được danh sách (" + r.httpCode + ")";
+                return r;
+            }
+            r.models = GeminiModels.parseModelsJson(sb.toString());
+            if (r.models.isEmpty()) r.error = "Không tìm thấy model phù hợp cho key này";
+        } catch (Throwable t) {
+            r.error = t instanceof java.net.UnknownHostException || t instanceof java.net.SocketTimeoutException
+                    || t instanceof java.net.ConnectException ? "Không có mạng hoặc mạng chậm" : "Lỗi: " + t.getClass().getSimpleName();
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
+        }
+        return r;
     }
 
     static Reply ask(String key, String model, String system, List<Turn> history) {

@@ -12344,6 +12344,91 @@ public class HomeActivity extends Activity {
         refreshSettings();
     }
 
+    private void pickGeminiModelDialog(final List<GeminiModels.Option> fetched) {
+        final String cur = prefs.getString("gemini_model", GeminiClient.DEFAULT_MODEL);
+        final List<GeminiModels.Option> list = fetched != null && !fetched.isEmpty() ? fetched : GeminiModels.defaultList();
+        final boolean isLive = fetched != null && !fetched.isEmpty();
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 12, 20, 12);
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int i = 0; i < list.size(); i++) {
+            final GeminiModels.Option opt = list.get(i);
+            final boolean sel = opt.id.equals(cur);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(22, 16, 22, 16);
+            item.setMinimumHeight(82);
+            item.setBackground(round(sel ? ((pal.accent & 0x00FFFFFF) | 0x26000000) : pal.btn, 18, sel ? pal.accent : 0));
+
+            TextView nameTv = tv((sel ? "✓  " : "") + opt.label, 20, sel ? pal.accent : pal.text, interSemi);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(nameTv);
+
+            TextView idTv = tv(opt.id + "  ·  " + opt.note, 15, pal.muted, inter);
+            idTv.setMaxLines(2);
+            idTv.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(idTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0));
+
+            item.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    prefs.edit().putString("gemini_model", opt.id).apply();
+                    if (holder[0] != null) holder[0].dismiss();
+                    Toast.makeText(HomeActivity.this, "Đã chọn model: " + opt.label, Toast.LENGTH_SHORT).show();
+                    refreshSettings();
+                }
+            });
+            box.addView(item, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
+        }
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this, dialogTheme())
+                .setTitle(isLive ? "Chọn Model Gemini (từ API key)" : "Chọn Model Gemini")
+                .setView(sv)
+                .setPositiveButton("Tải từ API key", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        final String key = geminiKey();
+                        if (key.length() == 0) {
+                            Toast.makeText(HomeActivity.this, "Hãy nhập Gemini API key trước", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        Toast.makeText(HomeActivity.this, "Đang tải danh sách model từ Google…", Toast.LENGTH_SHORT).show();
+                        new Thread(new Runnable() {
+                            public void run() {
+                                final GeminiClient.ModelsResult res = GeminiClient.listModels(key);
+                                runOnUiThread(new Runnable() {
+                                    public void run() {
+                                        if (res.error != null || res.models.isEmpty()) {
+                                            Toast.makeText(HomeActivity.this, res.error != null ? res.error : "Không tải được danh sách model", Toast.LENGTH_LONG).show();
+                                        } else {
+                                            pickGeminiModelDialog(res.models);
+                                        }
+                                    }
+                                });
+                            }
+                        }, "gemini-models").start();
+                    }
+                })
+                .setNeutralButton("Nhập tay…", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        prompt("Model Gemini", cur, GeminiClient.DEFAULT_MODEL, new TextCallback() {
+                            public void done(String v) {
+                                String m = v.trim().length() > 0 ? v.trim() : GeminiClient.DEFAULT_MODEL;
+                                prefs.edit().putString("gemini_model", m).apply();
+                                refreshSettings();
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Đóng", null);
+        holder[0] = b.show();
+    }
+
     /** Trang con "Nâng cao" – dòng ít dùng (chẩn đoán, dò tín hiệu, Gemini key, nguồn thông tin đường). */
     private void buildAdvancedSettings(LinearLayout[] c) {
         LinearLayout s = section(c[0], "Trợ lý AI");
@@ -12363,13 +12448,9 @@ public class HomeActivity extends Activity {
                         });
                     }
                 });
-        row(s, R.drawable.ic_settings, 0xFF8B7CF6, "Model Gemini", prefs.getString("gemini_model", GeminiClient.DEFAULT_MODEL), new Runnable() {
-            public void run() {
-                prompt("Model Gemini", prefs.getString("gemini_model", GeminiClient.DEFAULT_MODEL), GeminiClient.DEFAULT_MODEL, new TextCallback() {
-                    public void done(String v) { prefs.edit().putString("gemini_model", v.trim().length() > 0 ? v.trim() : GeminiClient.DEFAULT_MODEL).apply(); refreshSettings(); }
-                });
-            }
-        });
+        row(s, R.drawable.ic_settings, 0xFF8B7CF6, "Model Gemini",
+                GeminiModels.summaryFor(prefs.getString("gemini_model", GeminiClient.DEFAULT_MODEL)),
+                new Runnable() { public void run() { pickGeminiModelDialog(null); } });
 
         // Quay / chụp màn hình trên box
         final ScreenCapture sc = screenCap();
@@ -12784,6 +12865,9 @@ public class HomeActivity extends Activity {
                         });
                     }
                 });
+        row(s, R.drawable.ic_settings, 0xFF8B7CF6, "Model Gemini",
+                GeminiModels.summaryFor(prefs.getString("gemini_model", GeminiClient.DEFAULT_MODEL)),
+                new Runnable() { public void run() { pickGeminiModelDialog(null); } });
         row(s, R.drawable.ic_mic, 0xFF3DA9FC, "Thử trợ lý", "Mở và nói ngay", new Runnable() { public void run() { closePanel(); openAi(true); } });
 
         s = section(c[1], "Nhạc & màn hình");
