@@ -20,8 +20,8 @@ import java.io.InputStream;
  * Màn chào khởi động – hiển thị ảnh tĩnh res/raw/loader.jpg và mờ dần khi xong.
  */
 public class SplashView extends View {
-    private static final String TAG = "LamsSplash";
-    private static final int BG_COLOR = 0xFF010812;
+    private static final String TAG = "VcarSplash";
+    private static final int BG_COLOR = 0xFF051322;
     private static final long HOLD_MS = 1_800L;
     private static final long FADE_MS = 400L;
     private static final long SKIP_FADE_MS = 300L;
@@ -110,7 +110,15 @@ public class SplashView extends View {
         if (b == null || w <= 0 || h <= 0) return;
         int dw = Math.max(1, b.getWidth());
         int dh = Math.max(1, b.getHeight());
-        float scale = Math.max(w / (float) dw, h / (float) dh);
+        float viewAspect = w / (float) h;
+        // Trên màn hình dọc / gần vuông (vd Ford Everest): căn vùng logo trung tâm (~780px) vừa khung để không cắt chữ
+        float scale;
+        if (viewAspect < 1.35f) {
+            float safeLogoW = Math.min(dw, dh * 1.18f);
+            scale = Math.min(w / safeLogoW, h / (float) dh);
+        } else {
+            scale = Math.max(w / (float) dw, h / (float) dh);
+        }
         int bw = Math.round(dw * scale);
         int bh = Math.round(dh * scale);
         int left = (w - bw) / 2;

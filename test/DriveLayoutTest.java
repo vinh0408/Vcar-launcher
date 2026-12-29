@@ -37,6 +37,16 @@ public class DriveLayoutTest {
         check(DriveLayout.pctFromX(520, 20, 1000) == 50, "pctFromX midpoint 50%");
         check(DriveLayout.pctFromX(0, 20, 1000) == DriveLayout.MIN_SPLIT_PCT, "pctFromX clamps low");
 
+        // Portrait vertical stacking (Ford Everest 1080x1296 virtual canvas)
+        for (int id = 0; id < DriveLayout.COUNT; id++) {
+            DriveLayout.Bounds bp = DriveLayout.compute(1080, 1296, 18, 18, 16, 108, false, true, id, DriveLayout.defaultSplitPct(id));
+            check(bp.vertical, "portrait layout " + id + " vertical=true");
+            check(bp.mapW == 1080 - 36 && bp.mapH >= 210, "portrait layout " + id + " full width & mapH >= 210");
+            check(bp.splitterY >= bp.splitMinY && bp.splitterY <= bp.splitMaxY, "portrait layout " + id + " splitterY in range");
+            if (bp.showCar) check(bp.carW == bp.mapW && bp.carH >= 190, "portrait layout " + id + " car full width");
+            if (bp.showYt) check(bp.ytW == bp.mapW && bp.ytH >= 210, "portrait layout " + id + " yt full width");
+        }
+
         System.out.println("DriveLayoutTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);
     }

@@ -51,6 +51,8 @@ final class ControlCenter {
     private final Activity act;
     private final Palette pal;
     private final int cardRadius;
+    private final int designW, designH;
+    private final boolean portrait;
     private final Host host;
     private final FrameLayout overlay;
     private LinearLayout notifContainer;
@@ -60,10 +62,13 @@ final class ControlCenter {
         public void run() { refreshNotifications(); }
     };
 
-    ControlCenter(Activity act, Palette pal, int cardRadius, Host host) {
+    ControlCenter(Activity act, Palette pal, int cardRadius, int designW, int designH, boolean portrait, Host host) {
         this.act = act;
         this.pal = pal;
         this.cardRadius = cardRadius;
+        this.designW = designW;
+        this.designH = designH;
+        this.portrait = portrait;
         this.host = host;
         this.overlay = buildView();
     }
@@ -99,7 +104,7 @@ final class ControlCenter {
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label("Trung tâm điều khiển", 28, pal.text, true);
+        TextView title = label("Trung tâm điều khiển", portrait ? 30 : 28, pal.text, true);
         hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView themeBtn = chipBtn(pal.day ? "☀ Ngày → Đêm" : "🌙 Đêm → Ngày", pal.btn, pal.text);
@@ -109,7 +114,7 @@ final class ControlCenter {
                 if (host != null) host.toggleDayNight();
             }
         });
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 52);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 54);
         tlp.rightMargin = 12;
         hdr.addView(themeBtn, tlp);
 
@@ -120,65 +125,70 @@ final class ControlCenter {
                 if (host != null) host.openEq();
             }
         });
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 52);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 54);
         elp.rightMargin = 12;
         hdr.addView(eqBtn, elp);
 
-        TextView close = label("✕", 24, pal.text, true);
+        TextView close = label("✕", 26, pal.text, true);
         close.setGravity(Gravity.CENTER);
-        close.setBackground(ripple(pal.btn, 26, 0));
+        close.setBackground(ripple(pal.btn, 27, 0));
         close.setContentDescription("Đóng Trung tâm điều khiển");
         close.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dismiss(); }
         });
-        hdr.addView(close, new LinearLayout.LayoutParams(52, 52));
+        hdr.addView(close, new LinearLayout.LayoutParams(54, 54));
         panel.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Main 2-column body
+        // Main body: stacked vertically on portrait screens, 2 columns on landscape screens
         LinearLayout body = new LinearLayout(act);
-        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = 20;
         panel.addView(body, blp);
 
-        // Left column: Quick Toggles + Sliders
+        // Quick Toggles + Sliders block
         LinearLayout left = new LinearLayout(act);
         left.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
-        llp.rightMargin = 24;
-        body.addView(left, llp);
+        if (portrait) {
+            body.addView(left, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+            llp.rightMargin = 24;
+            body.addView(left, llp);
+        }
 
+        int tileH = portrait ? 104 : 92;
         // Row 1 toggles: Wi-Fi & Bluetooth
         LinearLayout row1 = new LinearLayout(act);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        wifiSub = label("Đang kiểm tra…", 15, pal.muted, false);
+        wifiSub = label("Đang kiểm tra…", portrait ? 17 : 15, pal.muted, false);
         wifiTile = toggleTile("Wi-Fi", wifiSub, new Runnable() {
             public void run() { onWifiClick(); }
         }, new Runnable() {
             public void run() { openSettings(Settings.ACTION_WIFI_SETTINGS); }
         });
-        btSub = label("Đang kiểm tra…", 15, pal.muted, false);
+        btSub = label("Đang kiểm tra…", portrait ? 17 : 15, pal.muted, false);
         btTile = toggleTile("Bluetooth", btSub, new Runnable() {
             public void run() { onBluetoothClick(); }
         }, new Runnable() {
             public void run() { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS); }
         });
-        LinearLayout.LayoutParams tileL = new LinearLayout.LayoutParams(0, 92, 1f);
+        LinearLayout.LayoutParams tileL = new LinearLayout.LayoutParams(0, tileH, 1f);
         tileL.rightMargin = 12;
         row1.addView(wifiTile, tileL);
-        row1.addView(btTile, new LinearLayout.LayoutParams(0, 92, 1f));
+        row1.addView(btTile, new LinearLayout.LayoutParams(0, tileH, 1f));
         left.addView(row1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Row 2 toggles: 4G/Mobile Data & Hotspot
         LinearLayout row2 = new LinearLayout(act);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        cellSub = label("Mạng di động", 15, pal.muted, false);
+        cellSub = label("Mạng di động", portrait ? 17 : 15, pal.muted, false);
         cellTile = toggleTile("Mạng 4G / 5G", cellSub, new Runnable() {
             public void run() { onMobileDataClick(); }
         }, new Runnable() {
             public void run() { openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS); }
         });
-        hotSub = label("Chia sẻ mạng", 15, pal.muted, false);
+        hotSub = label("Chia sẻ mạng", portrait ? 17 : 15, pal.muted, false);
         hotTile = toggleTile("Điểm phát sóng", hotSub, new Runnable() {
             public void run() { onHotspotClick(); }
         }, new Runnable() {
@@ -186,10 +196,10 @@ final class ControlCenter {
         });
         LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r2lp.topMargin = 12;
-        LinearLayout.LayoutParams tileL2 = new LinearLayout.LayoutParams(0, 92, 1f);
+        LinearLayout.LayoutParams tileL2 = new LinearLayout.LayoutParams(0, tileH, 1f);
         tileL2.rightMargin = 12;
         row2.addView(cellTile, tileL2);
-        row2.addView(hotTile, new LinearLayout.LayoutParams(0, 92, 1f));
+        row2.addView(hotTile, new LinearLayout.LayoutParams(0, tileH, 1f));
         left.addView(row2, r2lp);
 
         // Sliders card
@@ -205,19 +215,26 @@ final class ControlCenter {
         addVolumeSlider(sliders, "Âm lượng Giọng nói / Thông báo", AudioManager.STREAM_NOTIFICATION, true);
         addBrightnessSlider(sliders);
 
-        // Right column: Recent Notifications
+        // Recent Notifications block
         LinearLayout right = new LinearLayout(act);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setPadding(20, 16, 20, 16);
         right.setBackground(pill(pal.btn, cardRadius, pal.border));
-        body.addView(right, new LinearLayout.LayoutParams(0, 444, 0.85f));
+        if (portrait) {
+            int nhBox = Math.max(220, Math.min(340, designH - 760));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, nhBox);
+            rlp.topMargin = 16;
+            body.addView(right, rlp);
+        } else {
+            body.addView(right, new LinearLayout.LayoutParams(0, 444, 0.85f));
+        }
 
         LinearLayout nh = new LinearLayout(act);
         nh.setOrientation(LinearLayout.HORIZONTAL);
         nh.setGravity(Gravity.CENTER_VERTICAL);
-        nh.addView(label("Thông báo mới nhất", 20, pal.text, true),
+        nh.addView(label("Thông báo mới nhất", portrait ? 22 : 20, pal.text, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView clearAll = label("Xoá hết", 15, pal.accent, true);
+        TextView clearAll = label("Xoá hết", portrait ? 17 : 15, pal.accent, true);
         clearAll.setPadding(12, 8, 12, 8);
         clearAll.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -238,7 +255,8 @@ final class ControlCenter {
         sclp.topMargin = 12;
         right.addView(scroll, sclp);
 
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(1180, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        int panelW = portrait ? Math.min(designW - 48, 980) : Math.min(designW - 80, 1180);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         scrim.addView(panel, plp);
         return scrim;
     }

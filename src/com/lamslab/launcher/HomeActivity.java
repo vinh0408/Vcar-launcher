@@ -1919,10 +1919,13 @@ public class HomeActivity extends Activity {
         root.addView(holidayBgOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyBackground();
 
-        // Thiết kế gốc 1920×720; co giãn theo màn hình thật, phần dư dùng để giãn bố cục.
-        float s = Math.min(w / 1920f, h / 720f);
-        designW = Math.round(w / s);
-        designH = Math.round(h / s);
+        // Tự động chọn tỷ lệ co giãn và bố cục thích ứng (màn dọc Ford Everest / ngang 16:9 / siêu rộng 1920×720).
+        sm = ScreenLayout.compute(w, h, compactMode());
+        float s = sm.scale;
+        designW = sm.designW;
+        designH = sm.designH;
+        contentX = sm.contentX;
+        contentW = sm.contentW;
         stage = new FrameLayout(this);
         stage.setPivotX(0);
         stage.setPivotY(0);
@@ -1934,38 +1937,15 @@ public class HomeActivity extends Activity {
         else buildRail();
 
         if (driveMode) buildDrive(); else {
-        // 2.1.11: ô to hơn, gần nhau hơn – lề 20, khe 16 (Compact: lề 12, khe 10)
-        final int G = layoutGap(), M = layoutMargin(), rw = railW();
-        contentX = rw + M;
-        int cy = M;
-        contentW = designW - contentX - M;
-        int ch = designH - 2 * M;
-        // hàng trên gọn lại để album (hàng dưới) cao hơn: 342 / 290 trên màn 720
-        int topH = Math.round(342 + Math.max(0, ch - 656) * 0.5f);
-        int botH = ch - G - topH;
-        int heroW = Math.round(contentW * 1032f / 1752f);
-        int musicW = contentW - G - heroW;
-        // 2.1.4: cột trái = hero + hàng [Tốc độ/AI | Album | Lịch] cùng bề ngang hero;
-        // cột phải = bản đồ cao gần hết màn + ứng dụng nhanh 1 dòng bên dưới.
-        int appsH = compactMode() ? 72 : 84;   // 2.1.56: thanh dưới chỉ icon – gọn hơn, nhường chỗ cho bản đồ
-        buildHero(contentX, cy, heroW, topH);
-        buildMusic(contentX + heroW + G, cy, musicW, ch - G - appsH);
-        buildApps(contentX + heroW + G, cy + ch - appsH, musicW, appsH);
-
-        int by = cy + topH + G;
-        int colW = Math.round(heroW * 300f / 1032f);
-        int calW = Math.round(heroW * 330f / 1032f);       // lịch rộng hơn cho chữ to
-        int frameW = heroW - colW - calW - 2 * G;
-        int spH = Math.round((botH - 12) * 2f / 3f);        // tốc độ trên, AI dưới = 1/2 ô tốc độ
         tripTitle = null; tripSub = null;
-        // 2.1.14: tắt khung ảnh → cột trái giãn sang chỗ album; AI bong bóng → ô tốc độ cao hết hàng dưới
-        boolean album = showAlbum(), fab = aiBubble();
-        // 2.1.33: widget lái xe = chỗ tốc độ + chỗ album cũ; album sang chỗ lịch cũ; lịch thành tab thẻ nhạc
-        int leftW = album ? colW + G + frameW : colW + G + frameW + G + calW;
-        // 2.1.25: bỏ thẻ "Hỏi trợ lý AI" ở màn chính – cụm OBD cao hết hàng dưới (hình xe to hơn); AI vẫn có ở bong bóng nếu bật
-        buildWeather(contentX, by, leftW, botH);
-        aiPanelX = contentX + leftW + G;                    // popup AI mở bên phải, không che ô tốc độ
-        if (album) buildCorner(aiPanelX, by, calW, botH);
+        boolean album = showAlbum();
+        ScreenLayout.HomeBoxes hb = ScreenLayout.computeHome(sm, album, compactMode());
+        buildHero(hb.hero.x, hb.hero.y, hb.hero.w, hb.hero.h);
+        buildMusic(hb.music.x, hb.music.y, hb.music.w, hb.music.h);
+        buildApps(hb.apps.x, hb.apps.y, hb.apps.w, hb.apps.h);
+        buildWeather(hb.speed.x, hb.speed.y, hb.speed.w, hb.speed.h);
+        aiPanelX = hb.aiPanelX;
+        if (album && hb.album != null) buildCorner(hb.album.x, hb.album.y, hb.album.w, hb.album.h);
         if (HolidayTheme.isHoliday(activeHoliday)) {
             holidayDecor = new HolidayDecorView(this);
             holidayDecor.setHoliday(activeHoliday, isDay);
@@ -2039,9 +2019,66 @@ public class HomeActivity extends Activity {
                 }).show();
     }
 
-    /** Khe kéo đổi tỷ lệ giữa 2 vùng trong Chế độ Lái (chỉ vẽ vạch xem trước khi kéo, thả tay mới resize VirtualDisplay). */
-    private void buildDriveSplitter(final DriveLayout.Bounds dl, final int y, final int h,
-                                    final int areaX, final int areaW) {
+    /** Khe kéo đổi tỷ lệ giữa 2 vùng trong Chế độ Lái (dọc trên màn ngang, ngang trên màn dọc). */
+    private void buildDriveSplitter(final DriveLayout.Bounds dl, final int x, final int y,
+                                    final int w, final int h, final int areaStart, final int areaSpan) {
+        if (dl.vertical) {
+            if (dl.splitterY <= 0) return;
+            final int handleH = 34;
+            final FrameLayout handle = new FrameLayout(this);
+            handle.setElevation(14);
+            handle.setContentDescription("Kéo lên/xuống để đổi tỷ lệ chia màn hình");
+            View pill = new View(this);
+            pill.setBackground(round(pal.day ? 0x660F1722 : 0x66FFFFFF, 4, 0));
+            handle.addView(pill, new FrameLayout.LayoutParams(96, 7, Gravity.CENTER));
+
+            final View guide = new View(this);
+            guide.setBackgroundColor(pal.accent);
+            guide.setElevation(15);
+            guide.setVisibility(View.GONE);
+            stage.addView(guide, at(x, dl.splitterY - 2, w, 4));
+
+            final int[] curY = {dl.splitterY};
+            handle.setOnTouchListener(new View.OnTouchListener() {
+                float downRawY;
+                int startY;
+                boolean dragged;
+                public boolean onTouch(View v, MotionEvent e) {
+                    int a = e.getActionMasked();
+                    float sc = Math.max(0.1f, stage.getScaleY());
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        downRawY = e.getRawY();
+                        startY = dl.splitterY;
+                        curY[0] = startY;
+                        dragged = false;
+                        guide.setY(startY - 2);
+                        guide.setVisibility(View.VISIBLE);
+                        return true;
+                    }
+                    if (a == MotionEvent.ACTION_MOVE) {
+                        int ny = Math.round(startY + (e.getRawY() - downRawY) / sc);
+                        ny = Math.max(dl.splitMinY, Math.min(dl.splitMaxY, ny));
+                        if (Math.abs(ny - startY) > 10) dragged = true;
+                        curY[0] = ny;
+                        guide.setY(ny - 2);
+                        return true;
+                    }
+                    if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        guide.setVisibility(View.GONE);
+                        if (a == MotionEvent.ACTION_UP && dragged) {
+                            int newPct = DriveLayout.pctFromX(curY[0], areaStart, areaSpan);
+                            prefs.edit().putInt("drive_split_pct_" + dl.layoutId, newPct).apply();
+                            build();
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            stage.addView(handle, at(x + (w - 180) / 2, dl.splitterY - handleH / 2, 180, handleH));
+            return;
+        }
+
         if (dl.splitterX <= 0) return;
         final int handleW = 28;
         final FrameLayout handle = new FrameLayout(this);
@@ -2085,7 +2122,7 @@ public class HomeActivity extends Activity {
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                     guide.setVisibility(View.GONE);
                     if (a == MotionEvent.ACTION_UP && dragged) {
-                        int newPct = DriveLayout.pctFromX(curX[0], areaX, areaW);
+                        int newPct = DriveLayout.pctFromX(curX[0], areaStart, areaSpan);
                         prefs.edit().putInt("drive_split_pct_" + dl.layoutId, newPct).apply();
                         build();
                     }
@@ -2097,31 +2134,30 @@ public class HomeActivity extends Activity {
         stage.addView(handle, at(dl.splitterX - handleW / 2, y + (h - 140) / 2, handleW, 140));
     }
 
-    /** 2.3.0 Chế độ Lái: hỗ trợ 5 bố cục chia màn hình + kéo khe giữa đổi tỷ lệ (bản đồ, cụm OBD, video/app). */
+    /** 2.3.0 Chế độ Lái: hỗ trợ 5 bố cục chia màn hình + kéo khe giữa (xếp dọc trên màn dọc, xếp ngang trên màn ngang). */
     private void buildDrive() {
-        final int G = layoutGap(), M = layoutMargin(), rw = railW(), y = M, h = designH - 2 * M;
-        contentX = rw + M;   // contentX/contentW giữ nguyên cho drawer/panel (luôn chừa menu trái)
-        contentW = designW - contentX - M;
-        tripTitle = null; tripSub = null;
+        final int G = layoutGap(), M = layoutMargin(), rw = railW();
         boolean railOff = railHidden();
+        boolean port = isPortrait();
+        tripTitle = null; tripSub = null;
         int lid = driveLayoutId();
         int spct = driveSplitPct(lid);
-        DriveLayout.Bounds dl = DriveLayout.compute(designW, contentX, M, G, rw, railOff, lid, spct);
+        DriveLayout.Bounds dl = DriveLayout.compute(designW, designH, contentX, M, G, rw, railOff, port, lid, spct);
 
-        buildMusic(dl.mapX, y, dl.mapW, h);
+        buildMusic(dl.mapX, dl.mapY, dl.mapW, dl.mapH);
         if (dl.showCar) {
-            buildWeather(dl.carX, y, dl.carW, h);
+            buildWeather(dl.carX, dl.carY, dl.carW, dl.carH);
         } else {
             speedCard = null;
         }
-        aiPanelX = dl.showYt ? dl.ytX : dl.mapX;
+        aiPanelX = port ? M : (dl.showYt ? dl.ytX : dl.mapX);
         if (faceSeg != null) faceSeg.setVisibility(View.GONE);
         if (faceMore != null) faceMore.setVisibility(View.GONE);
         if (faceExpand != null) faceExpand.setVisibility(View.GONE);
         if (ytFace != null) {
             detachView(ytFace);
-            if (dl.showYt && dl.ytW > 0) {
-                stage.addView(ytFace, at(dl.ytX, y, dl.ytW, h));
+            if (dl.showYt && dl.ytW > 0 && dl.ytH > 0) {
+                stage.addView(ytFace, at(dl.ytX, dl.ytY, dl.ytW, dl.ytH));
                 ytFace.setVisibility(View.VISIBLE);
             } else {
                 ytFace.setVisibility(View.GONE);
@@ -2131,7 +2167,7 @@ public class HomeActivity extends Activity {
         restoreEmbedded();   // app bản đồ dùng lần cuối (Google Maps / Waze / app tùy chọn)
         if (!mapEmb.active()) mapsInTile(null);   // chưa có → mở sẵn Google Maps (TaskView)
         if (dl.showYt) restoreYt();
-        buildRailToggle(dl.mapX, y, dl.mapW, railOff);
+        buildRailToggle(dl.mapX, dl.mapY, dl.mapW, railOff);
 
         // Nút chọn nhanh 5 bố cục chia màn hình cạnh nút «/»
         TextView layBtn = tv("⊞", 26, 0xFFFFFFFF, interBold);
@@ -2140,12 +2176,18 @@ public class HomeActivity extends Activity {
         layBtn.setElevation(10);
         layBtn.setContentDescription("Đổi bố cục chia màn hình");
         layBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pickDriveLayoutDialog(); } });
-        stage.addView(layBtn, at(dl.mapX + dl.mapW - 16 - 60 - 10 - 60, y + 16, 60, 60));
+        stage.addView(layBtn, at(dl.mapX + dl.mapW - 16 - 60 - 10 - 60, dl.mapY + 16, 60, 60));
 
-        int areaX = railOff ? M : contentX;
-        int areaW = Math.max(600, designW - M - areaX);
-        int dragRefW = (lid == DriveLayout.LAYOUT_THREE) ? (areaW - dl.carW - 2 * G) : (areaW - G);
-        buildDriveSplitter(dl, y, h, areaX, dragRefW);
+        if (dl.vertical) {
+            int areaH = Math.max(600, designH - (railOff ? 0 : rw) - 2 * M);
+            int dragRefH = (lid == DriveLayout.LAYOUT_THREE) ? (areaH - dl.carH - 2 * G) : (areaH - G);
+            buildDriveSplitter(dl, M, M, designW - 2 * M, areaH, M, dragRefH);
+        } else {
+            int areaX = railOff ? M : contentX;
+            int areaW = Math.max(600, designW - M - areaX);
+            int dragRefW = (lid == DriveLayout.LAYOUT_THREE) ? (areaW - dl.carW - 2 * G) : (areaW - G);
+            buildDriveSplitter(dl, areaX, M, areaW, designH - 2 * M, areaX, dragRefW);
+        }
     }
 
     /** 2.3.4: pref "drive_rail_hidden" (chỉ có tác dụng khi Chế độ Lái). */
@@ -2157,20 +2199,31 @@ public class HomeActivity extends Activity {
         build();
     }
 
-    /** Nút «/» trên thẻ bản đồ (góc trên phải) + khi menu ẩn: tay nắm mỏng ở mép trái màn hình (chạm hoặc vuốt sang phải → hiện menu). */
+    /** Nút ẩn/hiện menu trên thẻ bản đồ + tay nắm mỏng ở mép trái (màn ngang) hoặc mép dưới (màn dọc). */
     private void buildRailToggle(int mapX, int y, int mapW, final boolean hidden) {
         final boolean wasHidden = hidden;
+        final boolean bottom = railBottom();
         View btn = new View(this) {
             @Override protected void onDraw(android.graphics.Canvas cv) {
                 android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 pt.setColor(0xFFFFFFFF); pt.setStyle(android.graphics.Paint.Style.STROKE);
                 pt.setStrokeWidth(5); pt.setStrokeCap(android.graphics.Paint.Cap.ROUND); pt.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-                float cx = getWidth() / 2f, cy = getHeight() / 2f, d = wasHidden ? 1f : -1f;   // đang ẩn → «»: thu lại (mũi tên sang phải)
-                for (int k = -1; k <= 1; k += 2) {
-                    float x0 = cx + k * 7f;
-                    android.graphics.Path pa = new android.graphics.Path();
-                    pa.moveTo(x0 - d * 6f, cy - 11f); pa.lineTo(x0 + d * 6f, cy); pa.lineTo(x0 - d * 6f, cy + 11f);
-                    cv.drawPath(pa, pt);
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, d = wasHidden ? 1f : -1f;
+                if (bottom) {
+                    // Màn dọc: mũi tên lên/xuống cho thanh menu dưới
+                    for (int k = -1; k <= 1; k += 2) {
+                        float y0 = cy + k * 7f;
+                        android.graphics.Path pa = new android.graphics.Path();
+                        pa.moveTo(cx - 11f, y0 + d * 6f); pa.lineTo(cx, y0 - d * 6f); pa.lineTo(cx + 11f, y0 + d * 6f);
+                        cv.drawPath(pa, pt);
+                    }
+                } else {
+                    for (int k = -1; k <= 1; k += 2) {
+                        float x0 = cx + k * 7f;
+                        android.graphics.Path pa = new android.graphics.Path();
+                        pa.moveTo(x0 - d * 6f, cy - 11f); pa.lineTo(x0 + d * 6f, cy); pa.lineTo(x0 - d * 6f, cy + 11f);
+                        cv.drawPath(pa, pt);
+                    }
                 }
             }
         };
@@ -2180,28 +2233,47 @@ public class HomeActivity extends Activity {
         btn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setRailHidden(!wasHidden); } });
         stage.addView(btn, at(mapX + mapW - 16 - 60, y + 16, 60, 60));
         if (!hidden) return;
+
         FrameLayout handle = new FrameLayout(this);
         handle.setElevation(12);
         handle.setContentDescription("Hiện menu");
         View pill = new View(this);
         pill.setBackground(round(pal.accent, 8, 0));
-        FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(16, 84, Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        pl.leftMargin = 2;
-        handle.addView(pill, pl);
         final float[] dn = new float[1];
         final boolean[] done = new boolean[1];
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View v, android.view.MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) { dn[0] = e.getRawX(); done[0] = false; return true; }
-                if (done[0]) return true;
-                float dx = (e.getRawX() - dn[0]) / Math.max(0.1f, stage.getScaleX());
-                if (a == android.view.MotionEvent.ACTION_MOVE && dx > 40) { done[0] = true; setRailHidden(false); }
-                else if (a == android.view.MotionEvent.ACTION_UP && Math.abs(dx) < 20) { done[0] = true; setRailHidden(false); }
-                return true;
-            }
-        });
-        stage.addView(handle, at(0, (designH - 120) / 2, 44, 120));
+        if (bottom) {
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(100, 14, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            pl.bottomMargin = 4;
+            handle.addView(pill, pl);
+            handle.setOnTouchListener(new View.OnTouchListener() {
+                public boolean onTouch(View v, android.view.MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == android.view.MotionEvent.ACTION_DOWN) { dn[0] = e.getRawY(); done[0] = false; return true; }
+                    if (done[0]) return true;
+                    float dy = (dn[0] - e.getRawY()) / Math.max(0.1f, stage.getScaleY());
+                    if (a == android.view.MotionEvent.ACTION_MOVE && dy > 36) { done[0] = true; setRailHidden(false); }
+                    else if (a == android.view.MotionEvent.ACTION_UP && Math.abs(dy) < 20) { done[0] = true; setRailHidden(false); }
+                    return true;
+                }
+            });
+            stage.addView(handle, at((designW - 160) / 2, designH - 46, 160, 46));
+        } else {
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(16, 84, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            pl.leftMargin = 2;
+            handle.addView(pill, pl);
+            handle.setOnTouchListener(new View.OnTouchListener() {
+                public boolean onTouch(View v, android.view.MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == android.view.MotionEvent.ACTION_DOWN) { dn[0] = e.getRawX(); done[0] = false; return true; }
+                    if (done[0]) return true;
+                    float dx = (e.getRawX() - dn[0]) / Math.max(0.1f, stage.getScaleX());
+                    if (a == android.view.MotionEvent.ACTION_MOVE && dx > 40) { done[0] = true; setRailHidden(false); }
+                    else if (a == android.view.MotionEvent.ACTION_UP && Math.abs(dx) < 20) { done[0] = true; setRailHidden(false); }
+                    return true;
+                }
+            });
+            stage.addView(handle, at(0, (designH - 120) / 2, 44, 120));
+        }
     }
 
     private static boolean sProcBooted = false;
@@ -2222,7 +2294,7 @@ public class HomeActivity extends Activity {
             }
             return;
         }
-        // 2.3.4: vào Chế độ Lái thì mặc định mở rộng bản đồ, ẩn menu (vẫn hiện lại được bằng nút » / tay nắm mép trái)
+        // 2.3.4: vào Chế độ Lái thì mặc định mở rộng bản đồ, ẩn menu (vẫn hiện lại được bằng nút » / tay nắm)
         if (on) prefs.edit().putBoolean("drive_mode", true).putBoolean("drive_rail_hidden", true).apply();
         else prefs.edit().putBoolean("drive_mode", false).apply();
         if (fullEmb != null) toggleTaskFull(fullEmb);
@@ -2232,23 +2304,33 @@ public class HomeActivity extends Activity {
 
     private void buildRail() {
         int rw = railW();
+        boolean bottom = railBottom();
+        int icSz = sm != null ? sm.railIconSize : 40;
         LinearLayout rail = new LinearLayout(this);
-        rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        rail.setPadding(0, compactMode() ? 12 : 20, 0, compactMode() ? 12 : 20);
         rail.setBackgroundColor(pal.rail);
-        stage.addView(rail, at(0, 0, rw, designH));
         View line = new View(this);
         line.setBackgroundColor(pal.border);
-        stage.addView(line, at(rw - 1, 0, 1, designH));
+        if (bottom) {
+            rail.setOrientation(LinearLayout.HORIZONTAL);
+            rail.setGravity(Gravity.CENTER_VERTICAL);
+            rail.setPadding(12, 8, 12, 8);
+            stage.addView(rail, at(0, designH - rw, designW, rw));
+            stage.addView(line, at(0, designH - rw, designW, 1));
+        } else {
+            rail.setOrientation(LinearLayout.VERTICAL);
+            rail.setGravity(Gravity.CENTER_HORIZONTAL);
+            rail.setPadding(0, compactMode() ? 12 : 20, 0, compactMode() ? 12 : 20);
+            stage.addView(rail, at(0, 0, rw, designH));
+            stage.addView(line, at(rw - 1, 0, 1, designH));
+        }
 
         String[] labels = {"Trang chủ", "Chế độ Lái", "Âm nhạc", "Điện thoại", "Ứng dụng", "Xe", "Trò chơi", "Cài đặt", "Camera"};
         int[] order = {0, 1, 2, 3, 4, 5, 8, 6, 7};   // 2.3.52: Camera ngay dưới Xe; giữ nguyên số mục cũ
         int[] icons = {R.drawable.ic_home, R.drawable.ic_nav, R.drawable.ic_music, R.drawable.ic_phone, R.drawable.ic_apps,
                 R.drawable.ic_car, R.drawable.ic_game, R.drawable.ic_settings, R.drawable.ic_camera};
         boolean fab = aiBubble();
-        int ih = fab ? 58 : 66;   // 2.1.57: chỉ icon, không chữ
-        int gap = Math.max(4, Math.min(16, (designH - 40 - labels.length * (ih + 2) - (fab ? 72 : 0)) / (labels.length - (fab ? 0 : 1))));
+        int ih = fab ? 58 : 66;
+        int gap = bottom ? 4 : Math.max(4, Math.min(16, (designH - 40 - labels.length * (ih + 2) - (fab ? 72 : 0)) / (labels.length - (fab ? 0 : 1))));
         for (int k = 0; k < order.length; k++) {
             final int i = order[k], idx = i;
             boolean sel = i == (prefs.getBoolean("drive_mode", false) ? 1 : 0);
@@ -2257,10 +2339,10 @@ public class HomeActivity extends Activity {
             b.setOrientation(LinearLayout.VERTICAL);
             b.setGravity(Gravity.CENTER);
             int fg = sel ? pal.onAccent : pal.muted;
-            setBg(b, sel ? pal.accent : 0x00000000, 20, 0);
+            setBg(b, sel ? pal.accent : 0x00000000, flatStyle() ? 10 : 20, 0);
             ImageView ic = icon(icons[i], sel ? fg : pal.text);
             railBtns[i] = b; railIcs[i] = ic;
-            b.addView(ic, llp(40, 40, 0, 0));   // 2.1.57: icon to, có vạch phân cách
+            b.addView(ic, llp(icSz, icSz, 0, 0));
             b.setContentDescription(labels[i]);
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { onRail(idx); }
@@ -2275,23 +2357,33 @@ public class HomeActivity extends Activity {
                 settingsBadge = new View(this);
                 settingsBadge.setBackground(round(0xFFE5484D, 7, 0));
                 settingsBadge.setVisibility(updateAvailable() || addonPending() ? View.VISIBLE : View.GONE);
-                cell.addView(settingsBadge, at(50, 8, 14, 14));
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
+                blp.topMargin = 8; blp.rightMargin = 10;
+                cell.addView(settingsBadge, blp);
             }
             if (i == 5) {
                 carBadge = new View(this);
                 carBadge.setBackground(round(0xFFE5484D, 7, 0));
                 carBadge.setVisibility(View.GONE);
-                cell.addView(carBadge, at(50, 8, 14, 14));
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
+                blp.topMargin = 8; blp.rightMargin = 10;
+                cell.addView(carBadge, blp);
             }
-            if (k > 0) {   // vạch phân cách mảnh giữa các mục
-                View sep = new View(this);
-                sep.setBackgroundColor(pal.border);
-                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(40, 2);
-                sl.topMargin = gap / 2; sl.bottomMargin = gap - gap / 2;
-                rail.addView(sep, sl);
+            if (bottom) {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, rw - 18, 1f);
+                clp.leftMargin = 3; clp.rightMargin = 3;
+                rail.addView(cell, clp);
+            } else {
+                if (k > 0) {   // vạch phân cách mảnh giữa các mục
+                    View sep = new View(this);
+                    sep.setBackgroundColor(pal.border);
+                    LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(40, 2);
+                    sl.topMargin = gap / 2; sl.bottomMargin = gap - gap / 2;
+                    rail.addView(sep, sl);
+                }
+                int cellW = Math.min(76, rw - 12);
+                rail.addView(cell, llp(cellW, ih, 0, 0));
             }
-            int cellW = Math.min(76, rw - 12);
-            rail.addView(cell, llp(cellW, ih, 0, 0));
         }
         if (fab) {
             FrameLayout f = new FrameLayout(this);
@@ -2300,13 +2392,20 @@ public class HomeActivity extends Activity {
             f.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), g, null));
             f.setClickable(true);
             f.setElevation(6);
-            TextView st = tv("✦", 36, 0xFFFFFFFF, interBold);
+            TextView st = tv("✦", bottom ? 38 : 36, 0xFFFFFFFF, interBold);
             st.setGravity(Gravity.CENTER);
             f.addView(st, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             f.setContentDescription("Hỏi trợ lý AI");
-            f.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openAi(true); } });   // 2.1.31: bật là nghe luôn (đang lái)
-            int fsz = Math.min(72, rw - 16);
-            rail.addView(f, llp(fsz, fsz, gap, 0));
+            f.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openAi(true); } });
+            if (bottom) {
+                int fsz = Math.min(76, rw - 16);
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(fsz, fsz);
+                flp.leftMargin = 8;
+                rail.addView(f, flp);
+            } else {
+                int fsz = Math.min(72, rw - 16);
+                rail.addView(f, llp(fsz, fsz, gap, 0));
+            }
         }
     }
 
@@ -2344,7 +2443,7 @@ public class HomeActivity extends Activity {
     private void openControlCenter() {
         if (stage == null) return;
         if (controlCenter != null) { closeControlCenter(); return; }
-        controlCenter = new ControlCenter(this, pal, cardR(), new ControlCenter.Host() {
+        controlCenter = new ControlCenter(this, pal, cardR(), designW, designH, isPortrait(), new ControlCenter.Host() {
             public void openEq() { eqDialog(); }
             public void openNotificationAccess() { askMediaAccess(); }
             public void toggleDayNight() {
@@ -2368,16 +2467,18 @@ public class HomeActivity extends Activity {
     }
 
     private void buildHero(int x, int y, int w, int h) {
+        boolean port = isPortrait();
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(44, 24, 44, 24);
+        card.setPadding(port ? 28 : 44, port ? 18 : 24, port ? 28 : 44, port ? 18 : 24);
         card.setBackground(round(pal.card, cardR(), pal.border));
         lift(card);
         heroCardView = card;
         stage.addView(card, at(x, y, w, h));
 
-        int av = Math.min(250, h - 48);
+        int maxAv = sm != null ? sm.heroAvatarMax : 250;
+        int av = Math.min(maxAv, h - (port ? 36 : 48));
         avatarViewPx = av;
         FrameLayout avBox = new FrameLayout(this);
         avatar = new AvatarView(this);
@@ -2445,7 +2546,7 @@ public class HomeActivity extends Activity {
         hcl.bottomMargin = 52;
         avBox.addView(heroCtl, hcl);
         LinearLayout.LayoutParams alp = llp(av, av, 0, 0);
-        alp.rightMargin = 40;
+        alp.rightMargin = port ? 26 : 40;
         card.addView(avBox, alp);
 
         FitColumn col = new FitColumn(this);
@@ -2475,7 +2576,7 @@ public class HomeActivity extends Activity {
         setBg(ccBtn, pal.btn, 18, pal.border);
         ccBtn.setContentDescription("Mở Trung tâm điều khiển");
         ccBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openControlCenter(); } });
-        LinearLayout.LayoutParams ccl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 40, 0, 0);
+        LinearLayout.LayoutParams ccl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
         ccl.leftMargin = 10;
         greetRow.addView(ccBtn, ccl);
         col.addView(greetRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
@@ -2484,7 +2585,7 @@ public class HomeActivity extends Activity {
         LinearLayout timeRow = new LinearLayout(this);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeRow.setGravity(Gravity.TOP);
-        timeTv = tv("--:--", 158, pal.text, sgBold);
+        timeTv = tv("--:--", sm != null ? sm.heroClockPx : 158, pal.text, sgBold);
         timeTv.setLetterSpacing(-0.03f);
         timeTv.setIncludeFontPadding(false);
         timeTv.setSingleLine(true);
@@ -3329,12 +3430,15 @@ public class HomeActivity extends Activity {
     private View ytCustomView;
     private double mapLat = Double.NaN, mapLon = Double.NaN, loadedLat = Double.NaN, loadedLon = Double.NaN;
     static final int CARD_R = 16;   // 2.1.4: bo góc thẻ màn chính ít lại (trước 24–32)
+    private ScreenLayout.Metrics sm;
     private boolean flatStyle() { return prefs != null && prefs.getBoolean("ui_flat", false); }
     private boolean compactMode() { return prefs != null && prefs.getBoolean("ui_compact", false); }
+    private boolean isPortrait() { return sm != null && sm.portrait; }
+    private boolean railBottom() { return sm != null && sm.railBottom; }
     int cardR() { return flatStyle() ? 6 : CARD_R; }
-    private int railW() { return compactMode() ? 84 : 104; }
-    private int layoutGap() { return compactMode() ? 10 : 16; }
-    private int layoutMargin() { return compactMode() ? 12 : 20; }
+    private int railW() { return sm != null ? sm.railSize : (compactMode() ? 84 : 104); }
+    private int layoutGap() { return sm != null ? sm.gap : (compactMode() ? 10 : 16); }
+    private int layoutMargin() { return sm != null ? sm.margin : (compactMode() ? 12 : 20); }
     private String loadedMapKey = "";
     private long trafficFailUntil;
     // Tạm tắt: Google Maps Platform không cho tính phí tài khoản ở vùng của mình → chưa có nguồn kẹt xe.
@@ -4668,7 +4772,7 @@ public class HomeActivity extends Activity {
         boolean plus = list.size() < QUICK_MAX;
         int tiles = list.size() + 2 + (plus ? 1 : 0);
         final int cols = tiles, rows = 1;
-        int ics = compactMode() ? 40 : 46;
+        int ics = sm != null ? sm.quickIconSize : (compactMode() ? 40 : 46);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         appsRow.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -6049,20 +6153,24 @@ public class HomeActivity extends Activity {
         drawer = new FrameLayout(this);
         drawer.setBackgroundColor((pal.bg & 0x00FFFFFF) | 0xF0000000);
         drawer.setClickable(true);
-        int rw = railW();
-        stage.addView(drawer, at(rw, 0, designW - rw, designH));   // 2.1.75b: chừa menu trái hiện + bấm được, như panel
+        int ox = sm != null ? sm.overlayX : railW();
+        int oy = sm != null ? sm.overlayY : 0;
+        int ow = sm != null ? sm.overlayW : (designW - ox);
+        int oh = sm != null ? sm.overlayH : designH;
+        int padX = Math.max(layoutMargin(), contentX - ox);
+        stage.addView(drawer, at(ox, oy, ow, oh));   // chừa thanh menu (trái ở màn ngang, dưới ở màn dọc) hiện + bấm được
 
         TextView title = tv("Tất cả ứng dụng", 34, pal.text, interBold);
-        drawer.addView(title, at(contentX - rw, 40, contentW - 120, 56));
+        drawer.addView(title, at(padX, 40, contentW - 120, 56));
         FrameLayout close = new FrameLayout(this);
         setBg(close, pal.btn, 32, 0);
         close.addView(icon(R.drawable.ic_close, pal.text), new FrameLayout.LayoutParams(28, 28, Gravity.CENTER));
         close.setContentDescription("Đóng");
         close.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeDrawer(); } });
-        drawer.addView(close, at(contentX - rw + contentW - 64, 32, 64, 64));
+        drawer.addView(close, at(padX + contentW - 64, 32, 64, 64));
 
         GridView gv = new GridView(this);
-        int cols = Math.max(4, contentW / 200);
+        int cols = Math.max(4, contentW / (isPortrait() ? 220 : 200));
         gv.setNumColumns(cols);
         gv.setVerticalSpacing(16);
         gv.setHorizontalSpacing(16);
@@ -6081,7 +6189,8 @@ public class HomeActivity extends Activity {
                 AppEntry e = apps.get(p);
                 ImageView ic = new ImageView(HomeActivity.this);
                 ic.setImageDrawable(e.icon);
-                cell.addView(ic, llp(72, 72, 0, 0));
+                int drIc = isPortrait() ? 84 : 72;
+                cell.addView(ic, llp(drIc, drIc, 0, 0));
                 TextView t = tv(e.label, 16, pal.text, interSemi);
                 t.setGravity(Gravity.CENTER);
                 t.setMaxLines(2);
@@ -6118,7 +6227,7 @@ public class HomeActivity extends Activity {
                 return true;
             }
         });
-        drawer.addView(gv, at(contentX - rw, 120, contentW, designH - 152));
+        drawer.addView(gv, at(padX, 120, contentW, oh - 140));
         drawer.setAlpha(0f);
         drawer.setTranslationY(40);
         drawer.animate().alpha(1f).translationY(0).setDuration(250).start();
@@ -9424,9 +9533,12 @@ public class HomeActivity extends Activity {
         panel = new FrameLayout(this);
         panel.setBackgroundColor((pal.bg & 0x00FFFFFF) | 0xF2000000);
         panel.setClickable(true);
-        int rw = railW();
-        stage.addView(panel, at(rw, 0, designW - rw, designH));
-        int px = contentX - rw, pw = contentW;
+        int ox = sm != null ? sm.overlayX : railW();
+        int oy = sm != null ? sm.overlayY : 0;
+        int ow = sm != null ? sm.overlayW : (designW - ox);
+        int oh = sm != null ? sm.overlayH : designH;
+        stage.addView(panel, at(ox, oy, ow, oh));
+        int px = Math.max(layoutMargin(), contentX - ox), pw = contentW;
         TextView title = tv(kind == 0 ? "Tình trạng xe" : kind == 1 ? (gamesWhileDriving() ? "Trò chơi" : "Trò chơi khi đỗ xe") : kind == 3 ? "Đồng hồ xe" : settingsAdv ? "Cài đặt › Nâng cao" : "Cài đặt", 34, kind == 3 ? 0xFFFFFFFF : pal.text, interBold);
         panel.addView(title, at(px, 36, pw - 120, 56));
         FrameLayout close = new FrameLayout(this);
@@ -9435,7 +9547,7 @@ public class HomeActivity extends Activity {
         close.setContentDescription("Đóng");
         close.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closePanel(); } });
         panel.addView(close, at(px + pw - 64, 28, 64, 64));
-        int top = 116, ph = designH - top - 32;
+        int top = 116, ph = oh - top - 32;
         if (kind == 0) buildCarPanel(px, top, pw, ph);
         else if (kind == 1) buildGamePanel(px, top, pw, ph);
         else if (kind == 3) buildObdPanel(px, top, pw, ph);
@@ -12037,7 +12149,9 @@ public class HomeActivity extends Activity {
             captureListOverlay = null;
         }
         final ScreenCapture sc = screenCap();
-        int px = contentX - railW(), pw = contentW, top = 116, ph = designH - top - 32;
+        int ox = sm != null ? sm.overlayX : railW();
+        int oh = sm != null ? sm.overlayH : designH;
+        int px = Math.max(layoutMargin(), contentX - ox), pw = contentW, top = 116, ph = oh - top - 32;
 
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor((pal.bg & 0x00FFFFFF) | 0xFA000000);
@@ -12374,18 +12488,27 @@ public class HomeActivity extends Activity {
         settingsScroll.setVerticalScrollBarEnabled(false);
         settingsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         panel.addView(settingsScroll, at(px, top, pw, ph + 32));
+        int numCols = sm != null ? sm.settingsCols : 3;
         LinearLayout cols = new LinearLayout(this);
-        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setOrientation(numCols == 1 ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         cols.setPadding(0, 0, 0, 40);
         settingsScroll.addView(cols, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout[] c = new LinearLayout[3];
-        for (int i = 0; i < 3; i++) {
-            c[i] = new LinearLayout(this);
-            c[i].setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = 24;
-            cols.addView(c[i], lp);
+        LinearLayout[] phys = new LinearLayout[numCols];
+        for (int i = 0; i < numCols; i++) {
+            phys[i] = new LinearLayout(this);
+            phys[i].setOrientation(LinearLayout.VERTICAL);
+            if (numCols == 1) {
+                cols.addView(phys[i], new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i > 0) lp.leftMargin = 24;
+                cols.addView(phys[i], lp);
+            }
         }
+        LinearLayout[] c = new LinearLayout[3];
+        c[0] = phys[0];
+        c[1] = phys[Math.min(1, numCols - 1)];
+        c[2] = phys[Math.min(2, numCols - 1)];
 
         if (settingsAdv) { buildAdvancedSettings(c); settingsScrollY = 0; return; }
 
@@ -14080,7 +14203,19 @@ public class HomeActivity extends Activity {
     }
 
     private void buildAiPanel() {
-        int x = aiPanelX, h = 330, w = designW - 32 - x, y = designH - 32 - h;
+        int h = isPortrait() ? 360 : 330;
+        int x, w, y;
+        if (isPortrait()) {
+            int m = layoutMargin();
+            int oh = sm != null ? sm.overlayH : designH;
+            x = m;
+            w = designW - 2 * m;
+            y = Math.max(m, oh - h - m);
+        } else {
+            x = aiPanelX;
+            w = Math.max(520, designW - 32 - x);
+            y = designH - 32 - h;
+        }
         // 2.1.4: phủ mờ cả màn cho đều, khung AI gần đặc để chữ không lẫn với lịch/icon phía sau
         aiScrim = new View(this);
         aiScrim.setBackgroundColor(pal.day ? 0x33000000 : 0x55000000);
@@ -24137,8 +24272,11 @@ public class HomeActivity extends Activity {
     /** Cỡ chữ tính theo px của bản thiết kế 1920×720 (sân khấu đã được co giãn). */
     private static final float[] TEXT_SCALES = {1f, 1.12f, 1.25f};
 
-    /** 2.1.11: Cài đặt › Cỡ chữ – phóng chữ nhỏ (≤ 40px thiết kế); chữ lớn như đồng hồ giữ nguyên. */
-    private float textScale() { return TEXT_SCALES[Math.max(0, Math.min(2, prefs.getInt("text_scale", 0)))]; }
+    /** 2.1.11: Cài đặt › Cỡ chữ – phóng chữ nhỏ (≤ 40px thiết kế) kết hợp tự động tăng cỡ trên màn dọc / màn nhỏ. */
+    private float textScale() {
+        float user = TEXT_SCALES[Math.max(0, Math.min(2, prefs.getInt("text_scale", 0)))];
+        return user * (sm != null ? sm.autoTextBoost : 1f);
+    }
 
     private TextView tv(String s, float px, int color, Typeface tf) {
         TextView t = new TextView(this);
