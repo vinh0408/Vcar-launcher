@@ -13267,9 +13267,16 @@ public class HomeActivity extends Activity {
         if (fc > 0) row(s, R.drawable.ic_close, 0xFFE5484D, "Xoá ảnh đã lưu trên box", null, new Runnable() { public void run() { clearFrame(); } });
 
         s = section(c[2], "Hệ thống");
+        if (updateAvailable()) {
+            updateRow(s);
+        } else {
+            String curVer = appVersionName();
+            row(s, R.drawable.ic_cloud, 0xFF3DA9FC, "Kiểm tra cập nhật",
+                    (curVer.length() > 0 ? "Phiên bản hiện tại: v" + curVer + " · " : "") + "chạm để kiểm tra bản mới (GitHub)",
+                    new Runnable() { public void run() { manualCheckUpdate(); } });
+        }
         if (CloudClient.connected()) {
             lamslabRow(s);
-            if (updateAvailable()) updateRow(s);
             addonRow(s);
             if (hasSysInstall()) {
                 toggleRow(s, R.drawable.ic_cloud, 0xFF22C55E, "Tự cập nhật", "Tự quét, tải nền và cài im lặng ngay khi có bản mới (hoãn khi số R, cuộc gọi hoặc đang đọc)",
@@ -23353,6 +23360,45 @@ public class HomeActivity extends Activity {
             if (cm != null) cm.unregisterNetworkCallback(updNetCb);
         } catch (Throwable ignored) { }
         updNetCb = null;
+    }
+
+    /** Người dùng bấm "Kiểm tra cập nhật" trong Cài đặt → quét ngay GitHub Releases và hiện kết quả tức thì. */
+    private void manualCheckUpdate() {
+        if (updChecking) {
+            Toast.makeText(this, "Đang kiểm tra cập nhật…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        updChecking = true;
+        Toast.makeText(this, "Đang kiểm tra phiên bản mới trên GitHub…", Toast.LENGTH_SHORT).show();
+        final int vc = myVersionCode();
+        new Thread(new Runnable() {
+            public void run() {
+                final CloudClient.Update u = CloudClient.checkUpdate(vc);
+                handler.post(new Runnable() {
+                    public void run() {
+                        updChecking = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        if (u.error != null) {
+                            Toast.makeText(HomeActivity.this, "Không kiểm tra được cập nhật: " + u.error, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        SharedPreferences.Editor e = prefs.edit();
+                        e.putLong("upd_checked_at", System.currentTimeMillis());
+                        if (u.available) e.putInt("upd_vc", u.versionCode).putString("upd_name", u.versionName).putString("upd_notes", u.notes).putLong("upd_size", u.size);
+                        else e.remove("upd_vc").remove("upd_name").remove("upd_notes").remove("upd_size");
+                        e.apply();
+                        refreshSettings();
+                        afterUpdateCheck();
+                        if (u.available) {
+                            updateDialog();
+                        } else {
+                            String cur = appVersionName();
+                            Toast.makeText(HomeActivity.this, "Bạn đang dùng bản mới nhất" + (cur.length() > 0 ? " (v" + cur + ")" : ""), Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "manual-ota-check").start();
     }
 
     /** Kiểm bản mới ở luồng nền. force=false → tối đa 1 lần/ngày. */

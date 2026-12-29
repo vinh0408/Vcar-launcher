@@ -25,7 +25,7 @@ Launcher Android cho màn hình / Android box trên ô tô — tự động co g
 - **Lịch âm & Ngày lễ**: ngày âm hiện ngay trang chủ, lịch tháng đầy đủ, tự đổi giao diện kèm lời chúc dịp lễ (Tết, Giỗ Tổ, Quốc khánh, Trung thu, Giáng sinh, 8/3, 20/10, 1/6…) và ngày kỷ niệm riêng trong `assets/family_days.json`
 - **Đài radio trực tuyến**: VOV Giao thông và các kênh VOV khác
 - **Game cho bé** ngồi sau (tự khoá khi xe chạy) & **Chào theo người lái**
-- **Tự cập nhật 1 chạm (GitHub OTA)**: tự kiểm tra phiên bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt an toàn
+- **Tự cập nhật 1 chạm (GitHub OTA)**: vào **Cài đặt → Hệ thống → Kiểm tra cập nhật** để kiểm tra bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt trực tiếp trong app
 
 ## Tự động thích ứng theo màn hình
 
