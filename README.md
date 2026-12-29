@@ -1,6 +1,6 @@
 # Vcar Launcher
 
-Launcher Android cho màn hình / Android box trên ô tô (tối ưu cho màn rộng và Android AI Box như Carlinkit Tbox Ultra 2). Biến xế yêu thành người bạn đồng hành thông minh và tiện lợi hơn :)
+Launcher Android cho màn hình / Android box trên ô tô — tự động co giãn tối ưu cho cả màn dọc (như màn zin **Ford Everest SYNC 4**), màn ngang `16:9`, màn siêu rộng và Android AI Box (**Carlinkit Tbox Ultra 2**). Biến xế yêu thành người bạn đồng hành thông minh và tiện lợi hơn :)
 
 ![Trang chủ](docs/images/home.png)
 
@@ -25,6 +25,14 @@ Launcher Android cho màn hình / Android box trên ô tô (tối ưu cho màn r
 - **Đài radio trực tuyến**: VOV Giao thông và các kênh VOV khác
 - **Game cho bé** ngồi sau (tự khoá khi xe chạy) & **Chào theo người lái**
 - **Tự cập nhật 1 chạm (GitHub OTA)**: tự kiểm tra phiên bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt an toàn
+
+## Tự động thích ứng theo màn hình
+
+| Loại màn hình | Tỉ lệ khung hình | Vị trí thanh menu | Bố cục & cỡ chữ / icon |
+|---|---|---|---|
+| **Màn dọc / gần vuông** (Ford Everest SYNC 4, màn Tesla) | `< 1.25` | Tự dời xuống **cạnh dưới** (dạng ngang, icon lớn `48px`) | Xếp tầng full-width (Trang chủ, Chế độ Lái dọc kèm khe kéo ngang, Cài đặt & Control Center 1 cột), tự tăng scale & cỡ chữ (`+16%`) cho dễ nhìn khi lái |
+| **Màn ngang 16:9** (`1280×720`, `1024×600`) | `1.25 – < 2.0` | Cạnh trái | Cân đối tỉ lệ `1560×760`, tăng cỡ chữ (`+8%`), Cài đặt 2 cột |
+| **Màn siêu rộng (Ultrawide)** (`1920×720`, `1920×600`) | `>= 2.0` | Cạnh trái | Chuẩn màn rộng `1920×720`, Chế độ Lái 3 vùng ngang, Cài đặt 3 cột |
 
 ![Chế độ lái](docs/images/drive.png)
 
