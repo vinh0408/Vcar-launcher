@@ -3595,17 +3595,125 @@ public class HomeActivity extends Activity {
         return isInstalled(p) ? p : YT_PKG;
     }
 
-    /** Nút ⇄ trên khung – Bản đồ: Google Maps ⇄ Waze; Video: YouTube ⇄ YouTube Music. */
+    /** Tập hợp app đã cài dùng để nhận diện Waze Mod, Vietmap (Live/S2/S1), Google Maps. */
+    private List<HomeMapConfig.InstalledApp> mapCandidates() {
+        java.util.LinkedHashMap<String, HomeMapConfig.InstalledApp> byPkg = new java.util.LinkedHashMap<String, HomeMapConfig.InstalledApp>();
+        if (allApps != null) {
+            for (int i = 0; i < allApps.size(); i++) {
+                AppEntry a = allApps.get(i);
+                if (a != null && a.pkg != null && a.pkg.length() > 0) {
+                    byPkg.put(a.pkg, new HomeMapConfig.InstalledApp(a.pkg, a.label));
+                }
+            }
+        }
+        // Bổ sung các package quen thuộc ngay cả khi loadApps() nền chưa chạy xong lúc khởi động
+        ArrayList<String> probe = new ArrayList<String>();
+        probe.add(HomeMapConfig.PKG_WAZE);
+        for (int i = 0; i < HomeMapConfig.VIETMAP_KNOWN_PKGS.length; i++) probe.add(HomeMapConfig.VIETMAP_KNOWN_PKGS[i]);
+        probe.add(HomeMapConfig.PKG_GMAPS);
+        String savedPkg = prefs.getString(HomeMapConfig.PREF_PKG, "");
+        if (savedPkg != null && savedPkg.length() > 0) probe.add(savedPkg);
+        for (int i = 0; i < probe.size(); i++) {
+            String pk = probe.get(i);
+            if (!byPkg.containsKey(pk) && isInstalled(pk)) {
+                byPkg.put(pk, new HomeMapConfig.InstalledApp(pk, appLabel(pk)));
+            }
+        }
+        return new ArrayList<HomeMapConfig.InstalledApp>(byPkg.values());
+    }
+
+    private HomeMapConfig.Option selectedHomeMap() {
+        return HomeMapConfig.resolveSelected(
+                prefs.getString(HomeMapConfig.PREF_PROVIDER, HomeMapConfig.PROVIDER_OSM),
+                prefs.getString(HomeMapConfig.PREF_PKG, ""),
+                mapCandidates());
+    }
+
+    private void saveHomeMapPref(String provider, String pkg) {
+        prefs.edit()
+                .putString(HomeMapConfig.PREF_PROVIDER, HomeMapConfig.normalizeProvider(provider))
+                .putString(HomeMapConfig.PREF_PKG, pkg == null ? "" : pkg)
+                .apply();
+    }
+
+    private void applyHomeMapSelection(HomeMapConfig.Option opt) {
+        if (opt == null) return;
+        saveHomeMapPref(opt.provider, opt.pkg);
+        if (!opt.isExternalApp()) {
+            closeEmbed(mapEmb, true);
+            if (face == 1) loadMap(true);
+        } else {
+            prefs.edit().putString("taskview_pkg", opt.pkg).putBoolean("taskview_open", true).apply();
+            if (face == 1 && taskOn()) openEmbed(mapEmb, opt.pkg);
+            else updateTaskChips();
+        }
+        refreshSettings();
+    }
+
+    private void pickHomeMapDialog() {
+        final List<HomeMapConfig.InstalledApp> cands = mapCandidates();
+        final List<HomeMapConfig.Option> list = HomeMapConfig.availableOptions(cands);
+        final HomeMapConfig.Option active = selectedHomeMap();
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 12, 20, 12);
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int i = 0; i < list.size(); i++) {
+            final HomeMapConfig.Option opt = list.get(i);
+            final boolean sel = HomeMapConfig.isOptionSelected(opt, active);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(22, 16, 22, 16);
+            item.setMinimumHeight(82);
+            item.setBackground(round(sel ? ((pal.accent & 0x00FFFFFF) | 0x26000000) : pal.btn, 18, sel ? pal.accent : 0));
+
+            TextView nameTv = tv((sel ? "✓  " : "") + opt.title, 20, sel ? pal.accent : pal.text, interSemi);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(nameTv);
+
+            TextView noteTv = tv(opt.note, 15, pal.muted, inter);
+            noteTv.setMaxLines(2);
+            noteTv.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(noteTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0));
+
+            item.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    applyHomeMapSelection(opt);
+                    if (holder[0] != null) holder[0].dismiss();
+                    Toast.makeText(HomeActivity.this, "Bản đồ màn hình chính: " + opt.title, Toast.LENGTH_SHORT).show();
+                }
+            });
+            box.addView(item, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
+        }
+
+        TextView hint = tv("Waze Mod và Vietmap tự hiện khi đã cài trên máy. Nhúng trực tiếp vào ô Bản đồ cần Root hoặc ADB (adb tcpip 5555).",
+                14, pal.muted, inter);
+        box.addView(hint, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 14, 4));
+
+        holder[0] = new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Bản đồ màn hình chính")
+                .setView(sv)
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    /** Nút ⇄ trên khung – Bản đồ: xoay vòng các app bản đồ đã cài (Waze Mod / Vietmap / Google Maps); Video: YouTube ⇄ YouTube Music. */
     private void swapEmbedApp(Embed e) {
         String cur = e.host != null && e.active() ? e.host.pkg() : null;
         if (e.map) {
-            String next = null;
-            for (int k = 0; k < TASK_APPS.length && next == null; k++) {
-                String pk = TASK_APPS[(k + 1 + indexOfTask(cur)) % TASK_APPS.length][0];
-                if (!pk.equals(cur) && isInstalled(pk)) next = pk;
-            }
-            if (next == null) { Toast.makeText(this, "Chưa cài app bản đồ thứ hai", Toast.LENGTH_SHORT).show(); return; }
-            openEmbed(mapEmb, next);
+            List<HomeMapConfig.Option> appsList = HomeMapConfig.externalMapApps(mapCandidates());
+            if (appsList.size() < 2) { Toast.makeText(this, "Chưa cài app bản đồ thứ hai", Toast.LENGTH_SHORT).show(); return; }
+            int curIdx = -1;
+            for (int i = 0; i < appsList.size(); i++) if (appsList.get(i).pkg.equals(cur)) { curIdx = i; break; }
+            HomeMapConfig.Option next = appsList.get((curIdx + 1) % appsList.size());
+            saveHomeMapPref(next.provider, next.pkg);
+            openEmbed(mapEmb, next.pkg);
         } else {
             String next = YTM_PKG.equals(cur) ? YT_PKG : YTM_PKG;
             if (!isInstalled(next)) { Toast.makeText(this, "Chưa cài " + (YTM_PKG.equals(next) ? "YouTube Music" : "YouTube"), Toast.LENGTH_SHORT).show(); return; }
@@ -3613,14 +3721,6 @@ public class HomeActivity extends Activity {
             openEmbed(ytEmb, next);
         }
     }
-
-    private int indexOfTask(String pk) {
-        for (int k = 0; k < TASK_APPS.length; k++) if (TASK_APPS[k][0].equals(pk)) return k;
-        return -1;
-    }
-    private static final String[][] TASK_APPS = {
-        {"com.google.android.apps.maps", "Google Maps"},
-        {"com.waze", "Waze"}};
 
     private final class Embed {
         final boolean map;
@@ -3779,29 +3879,40 @@ public class HomeActivity extends Activity {
         navBanner.requestLayout();
     }
 
-    /** Hàng chip mặt Bản đồ: Bản đồ (của launcher) + Google Maps / Waze đã cài. Ẩn khi đang nhúng. */
+    /** Hàng chip mặt Bản đồ: OpenStreetMap + Waze Mod / Vietmap / Google Maps đã cài. Ẩn khi đang nhúng. */
     private void updateTaskChips() {
         if (taskChips == null) return;
         taskChips.removeAllViews();
         boolean emb = mapEmb.active();
         taskChips.setVisibility(emb ? View.GONE : View.VISIBLE);
-        int[] icons = {R.drawable.ic_nav, R.drawable.ic_map};
-        View web = pill(R.drawable.ic_map, "Bản đồ", !emb);
-        web.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeEmbed(mapEmb, true); } });
+        final HomeMapConfig.Option active = selectedHomeMap();
+        View web = pill(R.drawable.ic_map, "OpenStreetMap", !emb && !active.isExternalApp());
+        web.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                saveHomeMapPref(HomeMapConfig.PROVIDER_OSM, "");
+                closeEmbed(mapEmb, true);
+            }
+        });
         taskChips.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58));
-        boolean any = false;
-        for (int i = 0; i < TASK_APPS.length; i++) {
-            final String pk = TASK_APPS[i][0];
-            if (!isInstalled(pk)) continue;
-            any = true;
-            View chip = pill(icons[i], TASK_APPS[i][1], false);
-            chip.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openEmbed(mapEmb, pk); } });
+
+        List<HomeMapConfig.Option> ext = HomeMapConfig.externalMapApps(mapCandidates());
+        for (int i = 0; i < ext.size(); i++) {
+            final HomeMapConfig.Option opt = ext.get(i);
+            boolean chosen = !emb && HomeMapConfig.isOptionSelected(opt, active);
+            int ic = HomeMapConfig.PROVIDER_GMAPS.equals(opt.provider) ? R.drawable.ic_nav : R.drawable.ic_map;
+            View chip = pill(ic, opt.title, chosen);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    saveHomeMapPref(opt.provider, opt.pkg);
+                    openEmbed(mapEmb, opt.pkg);
+                }
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58);
             lp.leftMargin = 12;
             taskChips.addView(chip, lp);
         }
-        if (!any) {
-            View open = pill(R.drawable.ic_nav, "Mở Google Maps", true);
+        if (ext.isEmpty()) {
+            View open = pill(R.drawable.ic_nav, "Mở bản đồ", true);
             open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openNavApp(); } });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58);
             lp.leftMargin = 12;
@@ -3872,7 +3983,7 @@ public class HomeActivity extends Activity {
         e.bar.addView(back, new LinearLayout.LayoutParams(56, 56));
         TextView swap = tv("⇄", 28, 0xFFFFFFFF, interBold);   // 2.3.1: đổi app trong khung (giữ lâu: chọn app bất kỳ)
         swap.setGravity(Gravity.CENTER);
-        swap.setContentDescription(e.map ? "Đổi Google Maps / Waze (giữ để chọn app khác)" : "Đổi YouTube / YouTube Music (giữ để chọn app khác)");
+        swap.setContentDescription(e.map ? "Đổi Waze Mod / Vietmap / Google Maps (giữ để chọn app khác)" : "Đổi YouTube / YouTube Music (giữ để chọn app khác)");
         swap.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { swapEmbedApp(e); } });
         swap.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { pickEmbedApp(e); return true; } });
         e.bar.addView(swap, new LinearLayout.LayoutParams(56, 56));
@@ -4068,7 +4179,7 @@ public class HomeActivity extends Activity {
         boolean noRoot = why != null && (why.contains("root") || why.contains("TaskServer"));
         if (noRoot) { prefs.edit().putInt("root_state", 2).apply(); RootWatch.suFailed(); }
         Toast.makeText(this, noRoot
-                ? "Chưa nhúng được: chưa có quyền root. Cấp quyền: Cài đặt › Lái xe an toàn › Quyền root cho TaskView"
+                ? "Chưa nhúng được vào ô: cần Root hoặc ADB (Cài đặt › Thiết bị & đặc quyền)"
                 : "Chưa nhúng được app vào ô (" + why + ")", Toast.LENGTH_LONG).show();
         closeEmbed(e, false);
         if (e.map) prefs.edit().putBoolean("taskview_open", false).apply();
@@ -4096,9 +4207,23 @@ public class HomeActivity extends Activity {
         updateHolidayDecorVisibility();
     }
 
-    /** Mở lại mặt Bản đồ: khôi phục app nhúng lần trước (màn ảo còn sống thì chỉ gắn lại surface). */
+    /** Mở lại mặt Bản đồ: khôi phục bản đồ người dùng đã chọn (OpenStreetMap / Waze Mod / Vietmap / Google Maps). */
     private void restoreEmbedded() {
-        if (!taskOn() || !prefs.getBoolean("taskview_open", false)) return;
+        if (!taskOn()) return;
+        HomeMapConfig.Option hm = selectedHomeMap();
+        if (hm.isExternalApp()) {
+            if (!prefs.getBoolean("taskview_open", true)) return;
+            String p = hm.pkg;
+            if (!isInstalled(p) || YT_PKG.equals(p)) return;
+            if (mapEmb.active() && p.equals(mapEmb.host.pkg())) {
+                if (mapEmb.host.getParent() == null) attachEmbed(mapEmb);
+                mapEmb.host.reclaim();
+                return;
+            }
+            openEmbed(mapEmb, p);
+            return;
+        }
+        if (!prefs.getBoolean("taskview_open", false)) return;
         String p = prefs.getString("taskview_pkg", null);
         if (p == null || !isInstalled(p) || YT_PKG.equals(p)) return;
         if (mapEmb.active()) { if (mapEmb.host.getParent() == null) attachEmbed(mapEmb); mapEmb.host.reclaim(); return; }
@@ -4125,19 +4250,28 @@ public class HomeActivity extends Activity {
 
     static final String MAPS_PKG = "com.google.android.apps.maps";
     /**
-     * 2.1.46:
-     * khi bật TaskView và có Google Maps → mọi lệnh mở Maps / dẫn đường của launcher chạy TRONG ô Bản đồ.
-     * uri null = chỉ mở Maps. Trả false để nơi gọi mở như cũ.
+     * 2.1.46 / 2.5.2:
+     * Mở bản đồ trong ô Bản đồ theo lựa chọn "Bản đồ màn hình chính" (OpenStreetMap / Waze Mod / Vietmap / Google Maps).
+     * uri null = chỉ mở bản đồ đã chọn. Trả false để nơi gọi mở app theo kiểu thường.
      */
     private boolean mapsInTile(String uri) {
-        if (!taskOn() || !isInstalled(MAPS_PKG) || flipHolder == null) return false;
-        if (uri != null && !TaskProto.validNavUri(uri)) return false;
-        if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+        if (flipHolder == null) return false;
         if (uri == null) {
-            if (mapEmb.active() && MAPS_PKG.equals(mapEmb.host.pkg())) { mapEmb.host.reclaim(); return true; }
-            openEmbed(mapEmb, MAPS_PKG);
+            HomeMapConfig.Option hm = selectedHomeMap();
+            if (!hm.isExternalApp()) {
+                if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+                else loadMap(false);
+                return true;
+            }
+            if (!taskOn() || !isInstalled(hm.pkg)) return false;
+            if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+            if (mapEmb.active() && hm.pkg.equals(mapEmb.host.pkg())) { mapEmb.host.reclaim(); return true; }
+            openEmbed(mapEmb, hm.pkg);
             return true;
         }
+        if (!taskOn() || !isInstalled(MAPS_PKG)) return false;
+        if (!TaskProto.validNavUri(uri)) return false;
+        if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
         if (!mapEmb.active()) openEmbed(mapEmb, MAPS_PKG);   // tạo host + màn ảo
         prefs.edit().putString("taskview_pkg", MAPS_PKG).putBoolean("taskview_open", true).apply();
         final String u = uri;
@@ -5050,6 +5184,11 @@ public class HomeActivity extends Activity {
 
     private void openMaps() {
         if (mapsInTile(null)) return;
+        HomeMapConfig.Option hm = selectedHomeMap();
+        if (hm.isExternalApp()) {
+            AppEntry sel = findApp(hm.pkg);
+            if (sel != null) { launch(sel); return; }
+        }
         AppEntry e = findApp("com.google.android.apps.maps");
         if (e != null) { launch(e); return; }
         startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")));
@@ -6038,6 +6177,7 @@ public class HomeActivity extends Activity {
                         apps = shown;
                         ensureDefaultSlots();
                         refreshSlots();
+                        updateTaskChips();
                         if (drawerAdapter != null) drawerAdapter.notifyDataSetChanged();
                     }
                 });
@@ -12873,7 +13013,11 @@ public class HomeActivity extends Activity {
         s = section(c[1], "Nhạc & màn hình");
         row(s, R.drawable.ic_music, 0xFF3DA9FC, "Kết nối nhạc & thông báo", notifAccess() ? "Đã bật" : "Chưa bật · chạm để bật", new Runnable() { public void run() { onSetting(8); } });
         row(s, R.drawable.ic_music, 0xFFEC4899, "Âm thanh (EQ)", eqSummary(), new Runnable() { public void run() { eqDialog(); } });
-        toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC, "Nhúng app vào ô Bản đồ", "Google Maps / Waze / YouTube chạy ngay trong ô (cần root). Tắt = mở app như thường", taskOn(), new Runnable() {
+        HomeMapConfig.Option hmOpt = selectedHomeMap();
+        row(s, R.drawable.ic_map, 0xFF22C55E, "Bản đồ màn hình chính",
+                hmOpt.title + (hmOpt.isExternalApp() ? " · " + hmOpt.pkg : ""),
+                new Runnable() { public void run() { pickHomeMapDialog(); } });
+        toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC, "Nhúng app vào ô Bản đồ", "Waze Mod / Vietmap / Google Maps / YouTube chạy ngay trong ô (cần Root hoặc ADB). Tắt = mở app như thường", taskOn(), new Runnable() {
             public void run() {
                 boolean on = !taskOn();
                 prefs.edit().putBoolean("taskview_on", on).apply();
