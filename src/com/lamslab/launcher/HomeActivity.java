@@ -3636,16 +3636,82 @@ public class HomeActivity extends Activity {
                 .apply();
     }
 
+    private boolean pendingFreeformMap;
+    private boolean freeformHintShown;
+
+    private boolean freeformOn() {
+        return FreeformLauncher.isSupported() && prefs.getBoolean("freeform_map_on", true);
+    }
+
+    /** Đã biết máy chưa có Root và TaskServer (ADB) không chạy → mở Freeform ngay 0 ms, khỏi chờ su timeout. */
+    private boolean preferFreeformDirect() {
+        return freeformOn() && prefs.getInt("root_state", 0) == 2 && !TaskViewHost.isServerReachable();
+    }
+
+    private void openDevSettingsForFreeform() {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Throwable ignored) {
+            Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startSafe(fallback);
+        }
+        Toast.makeText(this, "Tìm và bật \"Bật cửa sổ dạng tự do\" (Enable freeform windows)", Toast.LENGTH_LONG).show();
+    }
+
+    /** Mở app bản đồ dạng cửa sổ nổi Freeform khớp đúng tọa độ ô Bản đồ trên màn hình (không cần Root/ADB). */
+    private void launchFreeformInTile(final Embed e, final String pkg, final boolean showToast) {
+        if (pkg == null || pkg.length() == 0 || !isInstalled(pkg)) return;
+        final View target = (e != null && e.face != null) ? e.face : mapFace;
+        if (target == null) return;
+        final Runnable go = new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                float sx = stage != null && stage.getScaleX() > 0.05f ? stage.getScaleX() : 1f;
+                float sy = stage != null && stage.getScaleY() > 0.05f ? stage.getScaleY() : 1f;
+                boolean ok = FreeformLauncher.launchInViewBounds(HomeActivity.this, pkg, target, sx, sy);
+                if (!ok) {
+                    AppEntry a = findApp(pkg);
+                    if (a != null) launch(a);
+                    else Toast.makeText(HomeActivity.this, "Không mở được ứng dụng bản đồ", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (showToast) {
+                    String name = appLabel(pkg);
+                    if (!freeformHintShown && !FreeformLauncher.isSystemFreeformEnabled(HomeActivity.this)
+                            && !FreeformLauncher.isForceResizableEnabled(HomeActivity.this)) {
+                        freeformHintShown = true;
+                        Toast.makeText(HomeActivity.this, "Đang mở " + name + " dạng cửa sổ nổi · Nếu mở toàn màn hình, hãy bật Freeform trong Cài đặt", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(HomeActivity.this, "Đang mở " + name + " khớp khung Bản đồ (Freeform)", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+        };
+        if (target.getWidth() > 0 && target.getHeight() > 0) go.run();
+        else target.post(go);
+    }
+
     private void applyHomeMapSelection(HomeMapConfig.Option opt) {
         if (opt == null) return;
         saveHomeMapPref(opt.provider, opt.pkg);
         if (!opt.isExternalApp()) {
+            pendingFreeformMap = false;
             closeEmbed(mapEmb, true);
             if (face == 1) loadMap(true);
         } else {
             prefs.edit().putString("taskview_pkg", opt.pkg).putBoolean("taskview_open", true).apply();
-            if (face == 1 && taskOn()) openEmbed(mapEmb, opt.pkg);
-            else updateTaskChips();
+            if (panel != null && (preferFreeformDirect() || (!taskOn() && freeformOn()))) {
+                // Tránh mở cửa sổ nổi đè lên bảng Cài đặt đang mở; tự mở ngay khi đóng Cài đặt
+                pendingFreeformMap = true;
+                updateTaskChips();
+            } else if (face == 1 && (taskOn() || freeformOn())) {
+                openEmbed(mapEmb, opt.pkg);
+            } else {
+                updateTaskChips();
+            }
         }
         refreshSettings();
     }
@@ -3692,7 +3758,7 @@ public class HomeActivity extends Activity {
             box.addView(item, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
         }
 
-        TextView hint = tv("Waze Mod và Vietmap tự hiện khi đã cài trên máy. Nhúng trực tiếp vào ô Bản đồ cần Root hoặc ADB (adb tcpip 5555).",
+        TextView hint = tv("Waze Mod và Vietmap tự hiện khi đã cài trên máy. Hỗ trợ nhúng qua Root, ADB (adb tcpip 5555), hoặc Cửa sổ nổi Freeform (không cần Root).",
                 14, pal.muted, inter);
         box.addView(hint, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 14, 4));
 
@@ -3896,11 +3962,13 @@ public class HomeActivity extends Activity {
         taskChips.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58));
 
         List<HomeMapConfig.Option> ext = HomeMapConfig.externalMapApps(mapCandidates());
+        boolean ff = freeformOn();
         for (int i = 0; i < ext.size(); i++) {
             final HomeMapConfig.Option opt = ext.get(i);
             boolean chosen = !emb && HomeMapConfig.isOptionSelected(opt, active);
             int ic = HomeMapConfig.PROVIDER_GMAPS.equals(opt.provider) ? R.drawable.ic_nav : R.drawable.ic_map;
-            View chip = pill(ic, opt.title, chosen);
+            String chipLabel = (chosen && ff) ? ("⊞ " + opt.title) : opt.title;
+            View chip = pill(ic, chipLabel, chosen);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     saveHomeMapPref(opt.provider, opt.pkg);
@@ -4134,9 +4202,19 @@ public class HomeActivity extends Activity {
     }
 
     private void openEmbed(final Embed e, String pkg) {
-        if (!taskOn()) {   // công tắc tắt: mở app bình thường như cũ
+        if (!taskOn()) {   // công tắc TaskView tắt: nếu bật Freeform thì mở khớp khung ô Bản đồ, không thì mở bình thường
+            if (e.map && freeformOn()) {
+                launchFreeformInTile(e, pkg, true);
+                updateTaskChips();
+                return;
+            }
             AppEntry a = findApp(pkg);
             if (a != null) launch(a); else Toast.makeText(this, "Không mở được trên thiết bị này", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (e.map && preferFreeformDirect()) {
+            launchFreeformInTile(e, pkg, true);
+            updateTaskChips();
             return;
         }
         if (e.host == null) {
@@ -4178,10 +4256,15 @@ public class HomeActivity extends Activity {
     private void taskFallback(Embed e, String pkg, String why) {
         boolean noRoot = why != null && (why.contains("root") || why.contains("TaskServer"));
         if (noRoot) { prefs.edit().putInt("root_state", 2).apply(); RootWatch.suFailed(); }
-        Toast.makeText(this, noRoot
-                ? "Chưa nhúng được vào ô: cần Root hoặc ADB (Cài đặt › Thiết bị & đặc quyền)"
-                : "Chưa nhúng được app vào ô (" + why + ")", Toast.LENGTH_LONG).show();
         closeEmbed(e, false);
+        if (e.map && noRoot && freeformOn() && pkg != null && isInstalled(pkg)) {
+            launchFreeformInTile(e, pkg, true);
+            updateTaskChips();
+            return;
+        }
+        Toast.makeText(this, noRoot
+                ? "Chưa nhúng được vào ô: cần Root, ADB hoặc bật Cửa sổ nổi Freeform trong Cài đặt"
+                : "Chưa nhúng được app vào ô (" + why + ")", Toast.LENGTH_LONG).show();
         if (e.map) prefs.edit().putBoolean("taskview_open", false).apply();
     }
 
@@ -4209,7 +4292,7 @@ public class HomeActivity extends Activity {
 
     /** Mở lại mặt Bản đồ: khôi phục bản đồ người dùng đã chọn (OpenStreetMap / Waze Mod / Vietmap / Google Maps). */
     private void restoreEmbedded() {
-        if (!taskOn()) return;
+        if (!taskOn() || preferFreeformDirect()) { updateTaskChips(); return; }
         HomeMapConfig.Option hm = selectedHomeMap();
         if (hm.isExternalApp()) {
             if (!prefs.getBoolean("taskview_open", true)) return;
@@ -4250,9 +4333,9 @@ public class HomeActivity extends Activity {
 
     static final String MAPS_PKG = "com.google.android.apps.maps";
     /**
-     * 2.1.46 / 2.5.2:
+     * 2.1.46 / 2.6.0:
      * Mở bản đồ trong ô Bản đồ theo lựa chọn "Bản đồ màn hình chính" (OpenStreetMap / Waze Mod / Vietmap / Google Maps).
-     * uri null = chỉ mở bản đồ đã chọn. Trả false để nơi gọi mở app theo kiểu thường.
+     * Hỗ trợ TaskView (Root/ADB) và tự động dự phòng sang Cửa sổ nổi Freeform (không cần Root).
      */
     private boolean mapsInTile(String uri) {
         if (flipHolder == null) return false;
@@ -4263,7 +4346,7 @@ public class HomeActivity extends Activity {
                 else loadMap(false);
                 return true;
             }
-            if (!taskOn() || !isInstalled(hm.pkg)) return false;
+            if ((!taskOn() && !freeformOn()) || !isInstalled(hm.pkg)) return false;
             if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
             if (mapEmb.active() && hm.pkg.equals(mapEmb.host.pkg())) { mapEmb.host.reclaim(); return true; }
             openEmbed(mapEmb, hm.pkg);
@@ -4637,7 +4720,7 @@ public class HomeActivity extends Activity {
 
     private void flipTo(final int f) { flipTo(f, true); }
 
-    private void flipTo(final int f, boolean user) {
+    private void flipTo(final int f, final boolean user) {
         if (flipping || f == face) return;
         if (driveMode && f != 1) return;   // 2.3.0: Chế độ Lái giữ mặt Bản đồ, YouTube nằm khung riêng
         if (user) lastUserFlip = System.currentTimeMillis();
@@ -4650,7 +4733,14 @@ public class HomeActivity extends Activity {
                 showFace(f);
                 flipHolder.setRotationY(-90 * dir);
                 flipHolder.animate().rotationY(0).setDuration(220).withEndAction(new Runnable() {
-                    public void run() { flipping = false; setEmbedsVisible(true); }
+                    public void run() {
+                        flipping = false;
+                        setEmbedsVisible(true);
+                        if (f == 1 && user && !mapEmb.active() && (preferFreeformDirect() || (!taskOn() && freeformOn()))) {
+                            HomeMapConfig.Option hm = selectedHomeMap();
+                            if (hm.isExternalApp() && isInstalled(hm.pkg)) launchFreeformInTile(mapEmb, hm.pkg, false);
+                        }
+                    }
                 }).start();
             }
         }).start();
@@ -9718,7 +9808,17 @@ public class HomeActivity extends Activity {
         final View d = panel;
         panel = null;
         d.animate().alpha(0f).translationY(40).setDuration(200).withEndAction(new Runnable() {
-            public void run() { if (d.getParent() != null) ((ViewGroup) d.getParent()).removeView(d); }
+            public void run() {
+                if (d.getParent() != null) ((ViewGroup) d.getParent()).removeView(d);
+                if (pendingFreeformMap) {
+                    pendingFreeformMap = false;
+                    HomeMapConfig.Option hm = selectedHomeMap();
+                    if (hm.isExternalApp() && isInstalled(hm.pkg) && freeformOn()) {
+                        if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+                        launchFreeformInTile(mapEmb, hm.pkg, true);
+                    }
+                }
+            }
         }).start();
         updateHolidayDecorVisibility();
     }
@@ -13017,7 +13117,7 @@ public class HomeActivity extends Activity {
         row(s, R.drawable.ic_map, 0xFF22C55E, "Bản đồ màn hình chính",
                 hmOpt.title + (hmOpt.isExternalApp() ? " · " + hmOpt.pkg : ""),
                 new Runnable() { public void run() { pickHomeMapDialog(); } });
-        toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC, "Nhúng app vào ô Bản đồ", "Waze Mod / Vietmap / Google Maps / YouTube chạy ngay trong ô (cần Root hoặc ADB). Tắt = mở app như thường", taskOn(), new Runnable() {
+        toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC, "Nhúng app vào ô Bản đồ", "Waze Mod / Vietmap / Google Maps / YouTube chạy ngay trong ô (Root, ADB hoặc Freeform)", taskOn(), new Runnable() {
             public void run() {
                 boolean on = !taskOn();
                 prefs.edit().putBoolean("taskview_on", on).apply();
@@ -13025,6 +13125,27 @@ public class HomeActivity extends Activity {
                 refreshSettings();
             }
         });
+        boolean sysFf = FreeformLauncher.isSystemFreeformEnabled(this);
+        boolean sysRes = FreeformLauncher.isForceResizableEnabled(this);
+        toggleRow(s, R.drawable.ic_grid, freeformOn() ? 0xFF22C55E : 0xFF8A94A3,
+                "Cửa sổ nổi Freeform (không cần Root)",
+                FreeformBounds.statusSummary(freeformOn(), sysFf, sysRes, Build.VERSION.SDK_INT),
+                freeformOn(), new Runnable() {
+            public void run() {
+                if (!FreeformLauncher.isSupported()) {
+                    Toast.makeText(HomeActivity.this, "Thiết bị cần Android 7.0+ để dùng Freeform", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                prefs.edit().putBoolean("freeform_map_on", !freeformOn()).apply();
+                updateTaskChips();
+                refreshSettings();
+            }
+        });
+        if (freeformOn() && !sysFf && !sysRes) {
+            row(s, R.drawable.ic_settings, 0xFFF5A524, "Bật Freeform hệ thống",
+                    "Mở Tùy chọn nhà phát triển › bật \"Bật cửa sổ dạng tự do\"",
+                    new Runnable() { public void run() { openDevSettingsForFreeform(); } });
+        }
         rootWatchRow(s);
         if (taskOn()) {
             int rs = prefs.getInt("root_state", 0);   // 0 chưa kiểm · 1 có · 2 không

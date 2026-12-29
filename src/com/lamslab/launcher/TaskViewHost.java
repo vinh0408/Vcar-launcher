@@ -550,6 +550,19 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         if (s != null) { try { s.close(); } catch (Throwable ignored) { } }
     }
 
+    /** Kiểm tra nhanh (<2 ms) xem TaskServer (Root hoặc ADB) có đang chạy không. */
+    public static boolean isServerReachable() {
+        LocalSocket s = new LocalSocket();
+        try {
+            s.connect(new LocalSocketAddress(TaskProto.SOCKET, LocalSocketAddress.Namespace.ABSTRACT));
+            s.close();
+            return true;
+        } catch (Throwable ignored) {
+            try { s.close(); } catch (Throwable ignored2) { }
+            return false;
+        }
+    }
+
     /** Thử khởi chạy TaskServer qua ADB nội bộ (127.0.0.1:5555) cho máy chưa root (vd Carlinkit Tbox Ultra 2). Trả về null nếu thành công. */
     public static String tryStartViaAdb(Context c) {
         if (c == null) return "Thiếu Context";

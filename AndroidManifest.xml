@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lamslab.launcher"
-    android:versionCode="200"
-    android:versionName="2.5.2">
+    android:versionCode="201"
+    android:versionName="2.6.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
@@ -73,6 +73,11 @@
         </intent>
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.waze" />
+        <package android:name="vn.vietmap.live" />
+        <package android:name="vn.vietmap.s2" />
+        <package android:name="com.vietmap.s2" />
+        <package android:name="vn.vietmap.s1" />
+        <package android:name="com.vietmap.s1" />
     </queries>
 
     <application
@@ -90,6 +95,7 @@
             android:stateNotNeeded="true"
             android:clearTaskOnLaunch="true"
             android:excludeFromRecents="true"
+            android:resizeableActivity="true"
             android:screenOrientation="unspecified"
             android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale">
