@@ -25,6 +25,13 @@ public final class VoiceRouter {
     public static final int ACT_THEME_LIGHT = 11;
     public static final int ACT_APP_PAIRS = 12;
     public static final int ACT_TV_CHANNEL = 13;    // arg = tên kênh (vd VTV3, VTV1)
+    public static final int ACT_ETC_STATUS = 14;    // mở thẻ VETC / ePass
+    public static final int ACT_SWAP_DRIVER = 15;   // đổi tài xế / reset đồng hồ lái
+    public static final int ACT_FIND_REST = 16;     // tìm trạm dừng nghỉ
+    public static final int ACT_FIND_GAS = 17;      // tìm cây xăng gần nhất
+    public static final int ACT_FOCUS_MODE = 18;    // chế độ tập trung ban đêm
+    public static final int ACT_SAVED_PLACE = 19;   // arg = SavedPlaces.ID_*
+    public static final int ACT_QUICK_PLAY = 20;    // arg = QuickAudio playlist id (hoặc rỗng)
 
     public static final class Match {
         public final int action;
@@ -88,7 +95,10 @@ public final class VoiceRouter {
             return new Match(ACT_RADIO, arg, "Dạ, mở đài phát thanh.");
         }
 
-        // 4. Chế độ Lái / Trang chủ / Cụm ứng dụng
+        // 4. Chế độ Lái / Trang chủ / Cụm ứng dụng / Tập trung ban đêm
+        if (hasAny(padded, " che do tap trung ", " lai dem ", " tap trung cao toc ", " focus mode ")) {
+            return new Match(ACT_FOCUS_MODE, "", "Dạ, bật chế độ Tập trung.");
+        }
         if (hasAny(padded, " che do lai ", " chia man hinh ", " chia doi man hinh ", " drive mode ")) {
             return new Match(ACT_DRIVE_MODE, "", "Dạ, chuyển sang Chế độ Lái.");
         }
@@ -99,7 +109,36 @@ public final class VoiceRouter {
             return new Match(ACT_APP_PAIRS, "", "Dạ, mở danh sách cụm ứng dụng.");
         }
 
-        // 5. Camera hành trình, Thông số xe, Trung tâm điều khiển
+        // 5. VETC / ePass, Đổi tài xế, Trạm dừng nghỉ, Cây xăng
+        if (hasAny(padded, " vetc ", " epass ", " e pass ", " thu phi khong dung ", " so du thu phi ")) {
+            return new Match(ACT_ETC_STATUS, "", "Dạ, mở thông tin VETC / ePass.");
+        }
+        if (hasAny(padded, " doi tai xe ", " doi nguoi lai ", " dat lai gio lai ", " reset gio lai ")) {
+            return new Match(ACT_SWAP_DRIVER, "", "Dạ, đã đặt lại đồng hồ lái xe cho tài xế mới.");
+        }
+        if (hasAny(padded, " tram dung nghi ", " cho nghi chan ", " dung nghi ")) {
+            return new Match(ACT_FIND_REST, "", "Dạ, tìm trạm dừng nghỉ gần nhất.");
+        }
+        if (hasAny(padded, " cay xang ", " tram xang ", " do xang ")) {
+            return new Match(ACT_FIND_GAS, "", "Dạ, tìm cây xăng gần nhất.");
+        }
+
+        // 6. Địa điểm quen thuộc mở rộng (Nhà nội, Nhà ngoại, Trường con, Cơ quan vợ, Đi xa)
+        String placeId = SavedPlaces.matchVoiceId(n);
+        if (placeId != null) {
+            return new Match(ACT_SAVED_PLACE, placeId, "Dạ, mở dẫn đường ngay.");
+        }
+
+        // 7. Phát nhanh nhạc theo chủ đề
+        if (hasAny(padded, " phat nhanh ", " nhac thieu nhi ", " nhac cho be ", " nhac lofi ", " nhac bolero ")) {
+            String pid = "";
+            if (padded.contains(" thieu nhi ") || padded.contains(" cho be ")) pid = "kids";
+            else if (padded.contains(" lofi ")) pid = "lofi";
+            else if (padded.contains(" bolero ")) pid = "bolero";
+            return new Match(ACT_QUICK_PLAY, pid, "Dạ, phát nhạc ngay.");
+        }
+
+        // 8. Camera hành trình, Thông số xe, Trung tâm điều khiển
         if (hasAny(padded, " mo camera ", " cam hanh trinh ", " camera hanh trinh ", " 70mai ", " xem camera ")) {
             return new Match(ACT_CAMERA, "", "Dạ, mở camera hành trình.");
         }
@@ -110,7 +149,7 @@ public final class VoiceRouter {
             return new Match(ACT_CONTROL_CENTER, "", "Dạ, mở Trung tâm điều khiển.");
         }
 
-        // 6. Giao diện Sáng / Tối
+        // 9. Giao diện Sáng / Tối
         if (hasAny(padded, " giao dien toi ", " che do toi ", " che do dem ", " nen toi ", " dark mode ")) {
             return new Match(ACT_THEME_DARK, "", "Dạ, đã chuyển sang giao diện tối.");
         }

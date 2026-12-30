@@ -49,8 +49,13 @@ public class MediaListener extends NotificationListenerService {
         PendingIntent open;
     }
 
+    /** Sự kiện giao dịch / số dư VETC hoặc ePass đọc từ thông báo. */
+    interface EtcListener { void onEtc(EtcTracker.Event ev); }
+    static EtcListener onEtcEvent;
+    static EtcTracker.Event lastEtc;
+
     private static final String[] NAV_APPS = {
-            "com.google.android.apps.maps", "com.waze", "com.navitel", "com.here.app.maps"};
+            "com.google.android.apps.maps", "com.waze", "vn.vietmap.live", "com.navitel", "com.here.app.maps"};
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -127,6 +132,16 @@ public class MediaListener extends NotificationListenerService {
         String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
         String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
         if (title.length() == 0 && text.length() == 0) return;
+
+        final EtcTracker.Event etcEv = EtcTracker.parseNotification(pkg, title, text, sbn.getPostTime());
+        if (etcEv != null) {
+            main.post(new Runnable() {
+                public void run() {
+                    lastEtc = etcEv;
+                    if (onEtcEvent != null) onEtcEvent.onEtc(etcEv);
+                }
+            });
+        }
 
         final NotifItem item = new NotifItem();
         item.key = sbn.getKey();

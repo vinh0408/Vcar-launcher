@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lamslab.launcher"
-    android:versionCode="202"
-    android:versionName="2.6.1">
+    android:versionCode="203"
+    android:versionName="2.7.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
@@ -78,6 +78,15 @@
         <package android:name="com.vietmap.s2" />
         <package android:name="vn.vietmap.s1" />
         <package android:name="com.vietmap.s1" />
+        <package android:name="com.vetc.customer" />
+        <package android:name="vn.vetc.customer" />
+        <package android:name="com.vetc.app" />
+        <package android:name="vn.vetc.app" />
+        <package android:name="com.vetc" />
+        <package android:name="com.viettel.etc.epass" />
+        <package android:name="vn.epass.customer" />
+        <package android:name="com.epass.customer" />
+        <package android:name="com.viettel.epass" />
     </queries>
 
     <application

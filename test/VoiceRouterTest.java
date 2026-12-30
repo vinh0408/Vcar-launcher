@@ -52,6 +52,28 @@ public class VoiceRouterTest {
         m = VoiceRouter.route("Mở cụm ứng dụng");
         check(m != null && m.action == VoiceRouter.ACT_APP_PAIRS, "open app pairs");
 
+        // v2.7.0 Lạc Việt integration commands
+        m = VoiceRouter.route("Kiểm tra số dư VETC");
+        check(m != null && m.action == VoiceRouter.ACT_ETC_STATUS, "vetc status");
+
+        m = VoiceRouter.route("Đổi tài xế giúp anh");
+        check(m != null && m.action == VoiceRouter.ACT_SWAP_DRIVER, "swap driver");
+
+        m = VoiceRouter.route("Tìm trạm dừng nghỉ gần nhất");
+        check(m != null && m.action == VoiceRouter.ACT_FIND_REST, "find rest stop");
+
+        m = VoiceRouter.route("Tìm cây xăng");
+        check(m != null && m.action == VoiceRouter.ACT_FIND_GAS, "find gas station");
+
+        m = VoiceRouter.route("Bật chế độ tập trung ban đêm");
+        check(m != null && m.action == VoiceRouter.ACT_FOCUS_MODE, "focus mode");
+
+        m = VoiceRouter.route("Dẫn đường về nhà ngoại");
+        check(m != null && m.action == VoiceRouter.ACT_SAVED_PLACE && "maternal".equals(m.arg), "saved place maternal");
+
+        m = VoiceRouter.route("Mở nhạc thiếu nhi cho bé");
+        check(m != null && m.action == VoiceRouter.ACT_QUICK_PLAY && "kids".equals(m.arg), "quick playlist kids");
+
         // Open-ended question should return null to fall through to Gemini
         check(VoiceRouter.route("Thời tiết Đà Lạt cuối tuần này thế nào?") == null, "open question falls through");
 

@@ -346,6 +346,8 @@ public class HomeActivity extends Activity {
             if (roadShowing && SystemClock.elapsedRealtime() - roadUpcomingAt > 120000) showRoadAlerts();
             if (roadStickyShown && SystemClock.elapsedRealtime() - roadStickyAt > 15000) showSticky();
             copilotTick();
+            tickFatigue();
+            updateFocusOverlay();
             rootWatchTrackStill();   // 2.3.25
             checkArriveStopped();   // 2.1.80: dừng ≥ 20 s trong 200 m của nhà/công ty
             if (tickCount % 60 == 30) copilotAutoRefresh();
@@ -387,7 +389,14 @@ public class HomeActivity extends Activity {
         resendParkPending();
         checkHolidayChange();
         setupMedia();
-        MediaListener.onChange = new Runnable() { public void run() { updateNav(); syncNavOverlay(); } };
+        MediaListener.onChange = new Runnable() { public void run() { updateNav(); syncNavOverlay(); updateFocusOverlay(); } };
+        MediaListener.onEtcEvent = new MediaListener.EtcListener() { public void onEtc(EtcTracker.Event ev) { onEtcReceived(ev); } };
+        if (!fatigueRestored) {
+            fatigueRestored = true;
+            fatigue.restore(prefs.getLong("fatigue_ms", 0L), prefs.getLong("fatigue_at", 0L), System.currentTimeMillis());
+        }
+        updateEtcChip();
+        updateFatigueChip();
         updateNav();
         startLocation();
         updateCarBadge();
@@ -503,6 +512,9 @@ public class HomeActivity extends Activity {
         dismissTripBConfirm();
         dismissTripAB();
         MediaListener.onChange = null;
+        MediaListener.onEtcEvent = null;
+        closeFocusMode();
+        releaseQuickMp3();
         if (KeyService.hook == steerGlobalHook) KeyService.hook = null;
         if (roadSource != null) { roadSource.setListener(null); roadSource.close(); roadSource = null; }
         stopLocation();
@@ -1562,6 +1574,7 @@ public class HomeActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (focusOverlay != null) { closeFocusMode(); return; }
         if (controlCenter != null) { closeControlCenter(); return; }
         if (fullEmb != null) { toggleTaskFull(fullEmb); return; }
         if (ytCustomView != null) { exitYtFullscreen(); return; }
@@ -2450,6 +2463,9 @@ public class HomeActivity extends Activity {
                 prefs.edit().putString("theme", isDay ? "night" : "day").apply();
                 build();
             }
+            public void openFocusMode() { HomeActivity.this.openFocusMode(); }
+            public void openSavedPlaces() { showSavedPlacesDialog(); }
+            public void openQuickAudio() { showQuickAudioDialog(); }
             public void onDismiss() { closeControlCenter(); }
         });
         stage.addView(controlCenter.getView(), at(0, 0, designW, designH));
@@ -2552,8 +2568,8 @@ public class HomeActivity extends Activity {
         FitColumn col = new FitColumn(this);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // "Chào buổi tối, <tên>" một dòng — tên dài cũng không tràn; chỗ chữ to nhường cho đồng hồ.
-        LinearLayout greetRow = new LinearLayout(this);   // 2.1.79: chip nhiệt độ ngoài trời + nút Trung tâm điều khiển
+        // "Chào buổi tối, <tên>" một dòng — kèm chip VETC/ePass, đồng hồ lái liên tục, nhiệt độ và nút Điều khiển.
+        LinearLayout greetRow = new LinearLayout(this);   // 2.1.79 / 2.7.0
         greetRow.setOrientation(LinearLayout.HORIZONTAL);
         greetRow.setGravity(Gravity.CENTER_VERTICAL);
         greetingTv = tv("", 28, pal.muted2, inter);
@@ -2561,15 +2577,38 @@ public class HomeActivity extends Activity {
         greetingTv.setEllipsize(TextUtils.TruncateAt.END);
         greetingTv.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { chooseRiderManual(); return true; } });
         greetRow.addView(greetingTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        etcChipTv = tv("💳 VETC", 15, pal.text, interSemi);
+        etcChipTv.setSingleLine(true);
+        etcChipTv.setGravity(Gravity.CENTER);
+        etcChipTv.setPadding(12, 6, 12, 6);
+        setBg(etcChipTv, pal.btn, 18, pal.border);
+        etcChipTv.setContentDescription("Theo dõi số dư VETC / ePass");
+        etcChipTv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showEtcDialog(); } });
+        LinearLayout.LayoutParams ecl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
+        ecl.leftMargin = 8;
+        greetRow.addView(etcChipTv, ecl);
+
+        fatigueChipTv = tv("⏱ 0p", 15, pal.muted2, interSemi);
+        fatigueChipTv.setSingleLine(true);
+        fatigueChipTv.setGravity(Gravity.CENTER);
+        fatigueChipTv.setPadding(12, 6, 12, 6);
+        setBg(fatigueChipTv, pal.btn, 18, pal.border);
+        fatigueChipTv.setContentDescription("Thời gian lái liên tục · Đổi tài xế / Tìm trạm dừng nghỉ");
+        fatigueChipTv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showFatigueDialog(); } });
+        LinearLayout.LayoutParams ftl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
+        ftl.leftMargin = 8;
+        greetRow.addView(fatigueChipTv, ftl);
+
         heroTempTv = tv("", 18, pal.text, interSemi);
         heroTempTv.setSingleLine(true);
         heroTempTv.setPadding(14, 5, 14, 5);
         heroTempTv.setBackground(round(pal.btn, 16, pal.border));
         heroTempTv.setVisibility(View.GONE);
         LinearLayout.LayoutParams htl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
-        htl.leftMargin = 12;
+        htl.leftMargin = 8;
         greetRow.addView(heroTempTv, htl);
-        TextView ccBtn = tv("⚡ Điều khiển", 16, pal.accent, interBold);
+        TextView ccBtn = tv(port ? "⚡" : "⚡ Điều khiển", 16, pal.accent, interBold);
         ccBtn.setSingleLine(true);
         ccBtn.setGravity(Gravity.CENTER);
         ccBtn.setPadding(14, 6, 14, 6);
@@ -2577,9 +2616,11 @@ public class HomeActivity extends Activity {
         ccBtn.setContentDescription("Mở Trung tâm điều khiển");
         ccBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openControlCenter(); } });
         LinearLayout.LayoutParams ccl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
-        ccl.leftMargin = 10;
+        ccl.leftMargin = 8;
         greetRow.addView(ccBtn, ccl);
         col.addView(greetRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
+        updateEtcChip();
+        updateFatigueChip();
         nameTv = null;
 
         LinearLayout timeRow = new LinearLayout(this);
@@ -4400,7 +4441,8 @@ public class HomeActivity extends Activity {
         mapWeb.setWebViewClient(new android.webkit.WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(android.webkit.WebView v, String url) {
-                if (url.startsWith("about:") || url.contains("output=embed")) return false;
+                if (url.startsWith("about:") || url.contains("output=embed")
+                        || url.contains("basemaps.cartocdn.com") || url.contains("openstreetmap.org")) return false;
                 startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 return true;
             }
@@ -4429,6 +4471,16 @@ public class HomeActivity extends Activity {
         return prefs.getString("nav_dest", "").trim();
     }
 
+    private void pushOsmPosition() {
+        if (mapWeb == null || Double.isNaN(mapLat) || Double.isNaN(mapLon)) return;
+        String js = OsmMapHtml.jsUpdatePos(mapLat, mapLon, heading >= 0 ? heading : 0f, speedKmh);
+        if (js.length() == 0) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 19) mapWeb.evaluateJavascript(js, null);
+            else mapWeb.loadUrl("javascript:" + js);
+        } catch (Throwable ignored) { }
+    }
+
     private void loadMap(boolean force) {
         ensureMapWeb();
         if (mapWeb == null) return;
@@ -4441,28 +4493,14 @@ public class HomeActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }
-        String dest = activeDestination();
-        String key = dest + "|" + isDay;
-        if (!force && key.equals(loadedMapKey) && !Double.isNaN(loadedLat) && !Double.isNaN(mapLat)) {
-            float[] d = new float[1];
-            Location.distanceBetween(loadedLat, loadedLon, mapLat, mapLon, d);
-            if (d[0] < 300) return;
+        String key = "osm|" + isDay + "|" + pal.accent;
+        if (!force && key.equals(loadedMapKey)) {
+            pushOsmPosition();
+            loadedLat = mapLat; loadedLon = mapLon;
+            return;
         }
-        String here = Double.isNaN(mapLat) ? "" : String.format(Locale.US, "%.6f,%.6f", mapLat, mapLon);
-        String src;
-        if (dest.length() > 0 && here.length() > 0) {
-            src = "https://maps.google.com/maps?hl=vi&output=embed&saddr=" + here + "&daddr=" + Uri.encode(dest);
-        } else if (here.length() > 0) {
-            src = "https://maps.google.com/maps?hl=vi&output=embed&z=15&q=" + here;
-        } else {
-            src = "https://maps.google.com/maps?hl=vi&output=embed&z=5&q=" + Uri.encode("Việt Nam");
-        }
-        String filter = isDay ? "none" : "invert(90%) hue-rotate(180deg) brightness(0.95) contrast(0.92)";
-        String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                + "<style>html,body{margin:0;height:100%;overflow:hidden;background:#" + String.format("%06X", pal.btn & 0xFFFFFF) + "}"
-                + "iframe{border:0;width:100%;height:100%;filter:" + filter + "}</style></head><body>"
-                + "<iframe src='" + src + "' allowfullscreen></iframe></body></html>";
-        mapWeb.loadDataWithBaseURL("https://maps.google.com/", html, "text/html", "UTF-8", null);
+        String html = OsmMapHtml.build(mapLat, mapLon, isDay, pal.accent);
+        mapWeb.loadDataWithBaseURL("https://basemaps.cartocdn.com/", html, "text/html", "UTF-8", null);
         loadedLat = mapLat; loadedLon = mapLon; loadedMapKey = key;
     }
 
@@ -4746,6 +4784,630 @@ public class HomeActivity extends Activity {
         }).start();
     }
 
+    // ───────────────────── v2.7.0: VETC/ePass · Đếm giờ lái 3 trạng thái · Sổ địa điểm · Focus Mode · Phát nhanh ─────────────────────
+    private final FatigueTracker fatigue = new FatigueTracker();
+    private boolean fatigueRestored;
+    private TextView etcChipTv, fatigueChipTv;
+    private boolean etcLowSpoken;
+    private FrameLayout focusOverlay;
+    private TextView focusSpeedTv, focusLimitTv, focusClockTv, focusFatigueTv, focusStreetTv, focusNavTv;
+    private android.media.MediaPlayer quickMp3;
+
+    private long etcBalance() { return prefs.getLong(EtcTracker.PREF_BALANCE, -1L); }
+    private long etcThreshold() { return prefs.getLong(EtcTracker.PREF_THRESHOLD, EtcTracker.DEFAULT_LOW_THRESHOLD); }
+    private String etcProvider() {
+        String p = prefs.getString(EtcTracker.PREF_PROVIDER, "");
+        return p.length() > 0 ? p : "VETC";
+    }
+
+    private void onEtcReceived(EtcTracker.Event ev) {
+        if (ev == null) return;
+        long nextBal = EtcTracker.nextBalance(etcBalance(), ev);
+        String hist = EtcTracker.appendHistory(prefs.getString(EtcTracker.PREF_HISTORY, ""), ev);
+        prefs.edit()
+                .putString(EtcTracker.PREF_PROVIDER, ev.provider)
+                .putLong(EtcTracker.PREF_BALANCE, nextBal)
+                .putLong(EtcTracker.PREF_UPDATED_AT, ev.timeMs)
+                .putString(EtcTracker.PREF_HISTORY, hist)
+                .apply();
+        updateEtcChip();
+        if (EtcTracker.isLow(nextBal, etcThreshold())) {
+            etcLowSpoken = true;
+            speakClean("Tài khoản " + ev.provider + " còn " + EtcTracker.formatFull(nextBal) + ", bác tài nhớ nạp thêm nhé.");
+        }
+    }
+
+    private void updateEtcChip() {
+        if (etcChipTv == null) return;
+        long bal = etcBalance();
+        String prov = etcProvider();
+        boolean low = EtcTracker.isLow(bal, etcThreshold());
+        if (bal >= 0) {
+            etcChipTv.setText((low ? "⚠ " : "💳 ") + prov + " " + EtcTracker.formatCompact(bal));
+        } else {
+            etcChipTv.setText("💳 " + prov);
+        }
+        etcChipTv.setTextColor(low ? 0xFFFFFFFF : pal.text);
+        setBg(etcChipTv, low ? 0xFFD63B3B : pal.btn, 18, low ? 0xFFFF6B6B : pal.border);
+    }
+
+    private void showEtcDialog() {
+        long bal = etcBalance();
+        long thr = etcThreshold();
+        String prov = etcProvider();
+        boolean low = EtcTracker.isLow(bal, thr);
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(24, 16, 24, 16);
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView balTv = tv(prov + ": " + EtcTracker.formatFull(bal), 28, low ? 0xFFE5484D : pal.text, interBold);
+        box.addView(balTv);
+        TextView infoTv = tv("Ngưỡng cảnh báo: " + EtcTracker.formatFull(thr)
+                + "\nTự động cập nhật khi có thông báo từ app VETC / ePass (không cần nhập mật khẩu).", 15, pal.muted, inter);
+        box.addView(infoTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 14));
+
+        List<EtcTracker.Event> hist = EtcTracker.parseHistory(prefs.getString(EtcTracker.PREF_HISTORY, ""));
+        if (!hist.isEmpty()) {
+            TextView hTitle = tv("GIAO DỊCH GẦN NHẤT", 13, pal.muted, interSemi);
+            box.addView(hTitle, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 8));
+            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("dd/MM HH:mm", Locale.US);
+            int lim = Math.min(5, hist.size());
+            for (int i = 0; i < lim; i++) {
+                EtcTracker.Event e = hist.get(i);
+                String delta = e.deltaVnd != 0 ? ((e.deltaVnd > 0 ? "+" : "") + EtcTracker.formatFull(e.deltaVnd) + " · ") : "";
+                String bStr = e.balanceVnd >= 0 ? ("Còn " + EtcTracker.formatFull(e.balanceVnd)) : "";
+                TextView row = tv(fmt.format(new java.util.Date(e.timeMs)) + " · " + e.provider + " · " + e.note + "\n" + delta + bStr,
+                        15, pal.text, inter);
+                row.setPadding(14, 10, 14, 10);
+                row.setBackground(round(pal.btn, 14, 0));
+                box.addView(row, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 8, 0));
+            }
+        }
+
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Theo dõi VETC / ePass")
+                .setView(sv)
+                .setPositiveButton("Mở app nạp tiền", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { openEtcApp(); }
+                })
+                .setNeutralButton("Nhập số dư / Ngưỡng", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { pickEtcActionDialog(); }
+                })
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private void pickEtcActionDialog() {
+        String[] opts = {"Nhập số dư hiện tại (VNĐ)", "Đổi nhà cung cấp (VETC / ePass)", "Đổi ngưỡng cảnh báo thấp"};
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Tuỳ chỉnh VETC / ePass")
+                .setItems(opts, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        if (w == 0) {
+                            long cur = etcBalance();
+                            prompt("Số dư hiện tại (VNĐ)", cur >= 0 ? Long.toString(cur) : "", "Ví dụ: 350000", new TextCallback() {
+                                public void done(String v) {
+                                    long val = EtcTracker.parseVnd(v);
+                                    if (val < 0) return;
+                                    prefs.edit().putLong(EtcTracker.PREF_BALANCE, val)
+                                            .putLong(EtcTracker.PREF_UPDATED_AT, System.currentTimeMillis()).apply();
+                                    updateEtcChip();
+                                    Toast.makeText(HomeActivity.this, "Đã lưu số dư: " + EtcTracker.formatFull(val), Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        } else if (w == 1) {
+                            String next = "VETC".equals(etcProvider()) ? "ePass" : "VETC";
+                            prefs.edit().putString(EtcTracker.PREF_PROVIDER, next).apply();
+                            updateEtcChip();
+                            Toast.makeText(HomeActivity.this, "Đã chuyển sang " + next, Toast.LENGTH_SHORT).show();
+                        } else {
+                            prompt("Ngưỡng cảnh báo số dư thấp (VNĐ)", Long.toString(etcThreshold()), "Ví dụ: 200000", new TextCallback() {
+                                public void done(String v) {
+                                    long val = EtcTracker.parseVnd(v);
+                                    if (val < 0) return;
+                                    prefs.edit().putLong(EtcTracker.PREF_THRESHOLD, val).apply();
+                                    updateEtcChip();
+                                }
+                            });
+                        }
+                    }
+                }).show();
+    }
+
+    private void openEtcApp() {
+        String[] first = "ePass".equals(etcProvider()) ? EtcTracker.EPASS_PKGS : EtcTracker.VETC_PKGS;
+        String[] second = "ePass".equals(etcProvider()) ? EtcTracker.VETC_PKGS : EtcTracker.EPASS_PKGS;
+        for (String pk : first) {
+            AppEntry a = findApp(pk);
+            if (a != null) { launch(a); return; }
+        }
+        for (String pk : second) {
+            AppEntry a = findApp(pk);
+            if (a != null) { launch(a); return; }
+        }
+        if (allApps != null) {
+            for (AppEntry a : allApps) {
+                String low = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
+                if (low.contains("vetc") || low.contains("epass")) { launch(a); return; }
+            }
+        }
+        Toast.makeText(this, "Chưa cài app VETC hoặc ePass trên máy", Toast.LENGTH_LONG).show();
+    }
+
+    private void tickFatigue() {
+        float spd = speedKmh;
+        double obdSpd = obdFreshSpeed();
+        if (!Double.isNaN(obdSpd)) spd = (float) obdSpd;
+        long now = System.currentTimeMillis();
+        FatigueTracker.Tick tk = fatigue.update(spd, now);
+        if (tickCount % 30 == 0) {
+            prefs.edit().putLong("fatigue_ms", tk.drivingMs).putLong("fatigue_at", now).apply();
+        }
+        updateFatigueChip();
+        if (tk.newAlertLevel != FatigueTracker.ALERT_NONE) {
+            String speech = FatigueTracker.alertSpeech(tk.newAlertLevel);
+            if (speech.length() > 0) speakClean(speech);
+            ciCard("☕ " + FatigueTracker.formatDuration(tk.drivingMs) + " liên tục · Chạm chip ⏱ để tìm trạm nghỉ / đổi tài xế");
+        }
+        if (spd >= 15f && !etcLowSpoken && EtcTracker.isLow(etcBalance(), etcThreshold())) {
+            etcLowSpoken = true;
+            speakClean("Tài khoản " + etcProvider() + " chỉ còn " + EtcTracker.formatFull(etcBalance()) + ", bác tài nhớ nạp trước khi vào cao tốc nhé.");
+        }
+    }
+
+    private void updateFatigueChip() {
+        if (fatigueChipTv == null) return;
+        long ms = fatigue.drivingMs();
+        int lv = fatigue.alertLevel();
+        fatigueChipTv.setText("⏱ " + FatigueTracker.formatDuration(ms));
+        int bg = lv >= FatigueTracker.ALERT_120M ? 0xFFD63B3B
+                : lv >= FatigueTracker.ALERT_90M ? 0xFFD97706 : pal.btn;
+        int fg = lv >= FatigueTracker.ALERT_90M ? 0xFFFFFFFF : pal.muted2;
+        fatigueChipTv.setTextColor(fg);
+        setBg(fatigueChipTv, bg, 18, lv >= FatigueTracker.ALERT_90M ? 0 : pal.border);
+    }
+
+    private void resetFatigueDriver() {
+        long now = System.currentTimeMillis();
+        fatigue.reset(now);
+        prefs.edit().putLong("fatigue_ms", 0L).putLong("fatigue_at", now).apply();
+        updateFatigueChip();
+        updateFocusOverlay();
+        Toast.makeText(this, "Đã đặt lại đồng hồ lái xe cho tài xế mới (0p)", Toast.LENGTH_SHORT).show();
+    }
+
+    private void findNearbyOnMap(String query) {
+        navigateQueryWithPreferredMap(query);
+    }
+
+    private void showFatigueDialog() {
+        String dur = FatigueTracker.formatDuration(fatigue.drivingMs());
+        String st = FatigueTracker.stateLabel(fatigue.stopState());
+        String[] items = {
+                "🔄 Đổi tài xế (đặt lại đồng hồ về 0p)",
+                "☕ Tìm trạm dừng nghỉ phía trước",
+                "⛽ Tìm cây xăng gần nhất"
+        };
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Lái liên tục: " + dur + " · " + st)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        if (w == 0) resetFatigueDriver();
+                        else if (w == 1) findNearbyOnMap("trạm dừng nghỉ");
+                        else findNearbyOnMap("cây xăng gần nhất");
+                    }
+                })
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private List<SavedPlaces.Place> loadSavedPlaces() {
+        String[] addrs = new String[SavedPlaces.SLOTS.length];
+        for (int i = 0; i < SavedPlaces.SLOTS.length; i++) {
+            addrs[i] = prefs.getString(SavedPlaces.SLOTS[i][1], "");
+        }
+        return SavedPlaces.buildList(addrs);
+    }
+
+    private SavedPlaces.Place suggestedPlace() {
+        Calendar c = Calendar.getInstance();
+        return SavedPlaces.suggest(loadSavedPlaces(), c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.DAY_OF_WEEK));
+    }
+
+    private void navigateQueryWithPreferredMap(String query) {
+        if (query == null || query.trim().length() == 0) return;
+        String q = query.trim();
+        prefs.edit().putString("nav_dest", q).putLong("nav_at", System.currentTimeMillis()).apply();
+        HomeMapConfig.Option hm = selectedHomeMap();
+        if (HomeMapConfig.PROVIDER_WAZE.equals(hm.provider) && isInstalled(hm.pkg)) {
+            Intent wi = new Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=" + Uri.encode(q) + "&navigate=yes"));
+            wi.setPackage(hm.pkg);
+            wi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(wi); return; } catch (Throwable ignored) { }
+        }
+        if (HomeMapConfig.PROVIDER_VIETMAP.equals(hm.provider) && isInstalled(hm.pkg)) {
+            Intent vi = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q)));
+            vi.setPackage(hm.pkg);
+            vi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(vi); return; } catch (Throwable ignored) { }
+        }
+        if (mapsInTile("google.navigation:q=" + Uri.encode(q))) return;
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(q)));
+        if (isInstalled("com.google.android.apps.maps")) i.setPackage("com.google.android.apps.maps");
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(i); } catch (ActivityNotFoundException e) {
+            startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q))));
+        }
+    }
+
+    private void navigatePlaceById(String id) {
+        SavedPlaces.Place p = SavedPlaces.findById(loadSavedPlaces(), id);
+        if (p == null) { navigate(id); return; }
+        if (!p.hasAddress()) {
+            editSavedPlace(p, true);
+            return;
+        }
+        navigateQueryWithPreferredMap(p.address);
+    }
+
+    private void editSavedPlace(final SavedPlaces.Place p, final boolean thenGo) {
+        prompt(p.emoji + " " + p.label, p.address, "Ví dụ: 17 Duy Tân, Cầu Giấy, Hà Nội", new TextCallback() {
+            public void done(String v) {
+                String clean = v.trim();
+                prefs.edit().putString(p.prefKey, clean).apply();
+                if (SavedPlaces.ID_HOME.equals(p.id) || SavedPlaces.ID_WORK.equals(p.id)) geocodePlaceAsync(p.id);
+                updateTrip();
+                if (thenGo && clean.length() > 0) navigateQueryWithPreferredMap(clean);
+            }
+        });
+    }
+
+    private void showSavedPlacesDialog() {
+        final List<SavedPlaces.Place> list = loadSavedPlaces();
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 12, 20, 12);
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int i = 0; i < list.size(); i++) {
+            final SavedPlaces.Place p = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(18, 14, 14, 14);
+            row.setMinimumHeight(80);
+            row.setBackground(round(pal.btn, 18, 0));
+
+            LinearLayout tc = new LinearLayout(this);
+            tc.setOrientation(LinearLayout.VERTICAL);
+            TextView t = tv(p.emoji + "  " + p.label, 20, pal.text, interSemi);
+            t.setSingleLine(true);
+            tc.addView(t);
+            TextView sub = tv(p.hasAddress() ? p.address : "Chưa đặt · chạm để nhập địa chỉ", 15, pal.muted, inter);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            tc.addView(sub, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 3, 0));
+            row.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView editBtn = tv("✎", 20, pal.muted2, interBold);
+            editBtn.setGravity(Gravity.CENTER);
+            editBtn.setBackground(round(pal.card, 22, pal.border));
+            editBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    editSavedPlace(p, false);
+                }
+            });
+            LinearLayout.LayoutParams elp = llp(48, 48, 0, 0);
+            elp.leftMargin = 10;
+            row.addView(editBtn, elp);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    navigatePlaceById(p.id);
+                }
+            });
+            box.addView(row, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
+        }
+
+        holder[0] = new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Sổ địa điểm quen thuộc (1 chạm dẫn đường)")
+                .setView(sv)
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    // ── Chế độ Tập trung cao tốc ban đêm (AMOLED thuần đen, 0 chói mắt) ──
+    private void openFocusMode() {
+        if (root == null) return;
+        if (focusOverlay != null) { closeFocusMode(); return; }
+        boolean port = isPortrait();
+        focusOverlay = new FrameLayout(this);
+        focusOverlay.setBackgroundColor(0xFF000000);
+        focusOverlay.setClickable(true);
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        wrap.setPadding(36, 36, 36, 36);
+
+        // Thanh trên: giờ · thời gian lái liên tục · nút Thoát
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        focusClockTv = tv("--:--", 34, 0xCCFFFFFF, sgBold);
+        top.addView(focusClockTv);
+        focusFatigueTv = tv("  ·  ⏱ 0p", 22, 0x99FFFFFF, interSemi);
+        top.addView(focusFatigueTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView exitBtn = tv("✕ Thoát", 22, 0xFFFFFFFF, interBold);
+        exitBtn.setGravity(Gravity.CENTER);
+        exitBtn.setPadding(24, 12, 24, 12);
+        exitBtn.setBackground(round(0x26FFFFFF, 26, 0x44FFFFFF));
+        exitBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeFocusMode(); } });
+        top.addView(exitBtn);
+        wrap.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Giữa: Tốc độ siêu lớn + Biển giới hạn tốc độ
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(port ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        mid.setGravity(Gravity.CENTER);
+
+        LinearLayout spdCol = new LinearLayout(this);
+        spdCol.setOrientation(LinearLayout.VERTICAL);
+        spdCol.setGravity(Gravity.CENTER);
+        focusSpeedTv = tv("0", port ? 220 : 210, 0xFFFFFFFF, sgBold);
+        focusSpeedTv.setIncludeFontPadding(false);
+        spdCol.addView(focusSpeedTv);
+        TextView unit = tv("KM/H", 26, 0x88FFFFFF, interSemi);
+        unit.setLetterSpacing(0.15f);
+        spdCol.addView(unit);
+        mid.addView(spdCol);
+
+        focusLimitTv = tv("", 56, 0xFF111111, sgBold);
+        focusLimitTv.setGravity(Gravity.CENTER);
+        GradientDrawable signBg = new GradientDrawable();
+        signBg.setShape(GradientDrawable.OVAL);
+        signBg.setColor(0xFFFFFFFF);
+        signBg.setStroke(14, 0xFFE53935);
+        focusLimitTv.setBackground(signBg);
+        focusLimitTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lmp = llp(144, 144, port ? 24 : 0, 0);
+        if (!port) lmp.leftMargin = 56;
+        mid.addView(focusLimitTv, lmp);
+
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        wrap.addView(mid, mlp);
+
+        focusStreetTv = tv("", 24, 0xAAFFFFFF, interSemi);
+        focusStreetTv.setGravity(Gravity.CENTER);
+        focusStreetTv.setSingleLine(true);
+        focusStreetTv.setEllipsize(TextUtils.TruncateAt.END);
+        wrap.addView(focusStreetTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12));
+
+        focusNavTv = tv("", 24, 0xFF3DA9FC, interBold);
+        focusNavTv.setGravity(Gravity.CENTER);
+        focusNavTv.setMaxLines(2);
+        focusNavTv.setVisibility(View.GONE);
+        wrap.addView(focusNavTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 16));
+
+        // Thanh đáy: nút Trạm nghỉ & Đổi tài xế tối giản
+        LinearLayout bot = new LinearLayout(this);
+        bot.setOrientation(LinearLayout.HORIZONTAL);
+        bot.setGravity(Gravity.CENTER);
+        TextView restB = tv("☕ Trạm dừng nghỉ", 20, 0xCCFFFFFF, interSemi);
+        restB.setPadding(24, 14, 24, 14);
+        restB.setBackground(round(0x22FFFFFF, 26, 0x33FFFFFF));
+        restB.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeFocusMode(); findNearbyOnMap("trạm dừng nghỉ"); } });
+        bot.addView(restB);
+        TextView swapB = tv("🔄 Đổi tài xế", 20, 0xCCFFFFFF, interSemi);
+        swapB.setPadding(24, 14, 24, 14);
+        swapB.setBackground(round(0x22FFFFFF, 26, 0x33FFFFFF));
+        swapB.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { resetFatigueDriver(); } });
+        LinearLayout.LayoutParams sbp = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
+        sbp.leftMargin = 18;
+        bot.addView(swapB, sbp);
+        wrap.addView(bot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        focusOverlay.addView(wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(focusOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        updateFocusOverlay();
+    }
+
+    private void closeFocusMode() {
+        if (focusOverlay == null) return;
+        if (focusOverlay.getParent() instanceof ViewGroup) ((ViewGroup) focusOverlay.getParent()).removeView(focusOverlay);
+        focusOverlay = null;
+        focusSpeedTv = null; focusLimitTv = null; focusClockTv = null; focusFatigueTv = null; focusStreetTv = null; focusNavTv = null;
+    }
+
+    private void updateFocusOverlay() {
+        if (focusOverlay == null) return;
+        double obdSpd = obdFreshSpeed();
+        int spd = Math.max(0, Math.round(!Double.isNaN(obdSpd) ? (float) obdSpd : speedKmh));
+        int lim = roadLimit();
+        boolean over = lim > 0 && spd > lim + 3;
+        if (focusSpeedTv != null) {
+            focusSpeedTv.setText(Integer.toString(spd));
+            focusSpeedTv.setTextColor(over ? 0xFFFF453A : 0xFFFFFFFF);
+        }
+        if (focusLimitTv != null) {
+            if (lim > 0) {
+                focusLimitTv.setText(Integer.toString(lim));
+                focusLimitTv.setVisibility(View.VISIBLE);
+            } else {
+                focusLimitTv.setVisibility(View.GONE);
+            }
+        }
+        if (focusClockTv != null) {
+            focusClockTv.setText(new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date()));
+        }
+        if (focusFatigueTv != null) {
+            focusFatigueTv.setText("  ·  ⏱ " + FatigueTracker.formatDuration(fatigue.drivingMs()));
+            focusFatigueTv.setTextColor(fatigue.alertLevel() >= FatigueTracker.ALERT_120M ? 0xFFFF453A : 0x99FFFFFF);
+        }
+        if (focusStreetTv != null) {
+            focusStreetTv.setText(roadName != null ? roadName : "");
+        }
+        if (focusNavTv != null) {
+            MediaListener.NavInfo n = MediaListener.current;
+            if (n != null && (n.title.length() > 0 || n.text.length() > 0)) {
+                focusNavTv.setText("↱ " + (n.title.length() > 0 ? n.title : "") + (n.text.length() > 0 ? " · " + n.text : ""));
+                focusNavTv.setVisibility(View.VISIBLE);
+            } else {
+                focusNavTv.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    // ── Nhắc nhanh 1 chạm (TTS / MP3) & Phát nhanh nhạc ──
+    private void releaseQuickMp3() {
+        if (quickMp3 != null) {
+            try { quickMp3.stop(); } catch (Throwable ignored) { }
+            try { quickMp3.release(); } catch (Throwable ignored) { }
+            quickMp3 = null;
+        }
+    }
+
+    private boolean playQuickMp3(String path) {
+        if (path == null || path.trim().length() == 0) return false;
+        File f = new File(path.trim());
+        if (!f.isFile()) return false;
+        releaseQuickMp3();
+        try {
+            quickMp3 = new android.media.MediaPlayer();
+            quickMp3.setDataSource(f.getAbsolutePath());
+            quickMp3.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                public void onCompletion(android.media.MediaPlayer mp) { releaseQuickMp3(); }
+            });
+            quickMp3.prepare();
+            quickMp3.start();
+            return true;
+        } catch (Throwable t) {
+            releaseQuickMp3();
+            return false;
+        }
+    }
+
+    private void triggerAnnouncement(QuickAudio.Announcement a) {
+        String path = prefs.getString(a.prefKey, "").trim();
+        if (path.length() > 0 && playQuickMp3(path)) {
+            Toast.makeText(this, "Đang phát MP3: " + a.title, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String text = "arrive".equals(a.id)
+                ? QuickAudio.arriveReminder(prefs.getInt(QuickAudio.PREF_RIDE_MODE, QuickAudio.RIDE_FAMILY))
+                : a.defaultTts;
+        speakClean(text);
+        Toast.makeText(this, a.emoji + " " + a.title, Toast.LENGTH_SHORT).show();
+    }
+
+    private void triggerQuickPlaylist(String playlistId) {
+        QuickAudio.QuickPlaylist picked = QuickAudio.PLAYLISTS[0];
+        for (int i = 0; i < QuickAudio.PLAYLISTS.length; i++) {
+            if (QuickAudio.PLAYLISTS[i].id.equals(playlistId)) { picked = QuickAudio.PLAYLISTS[i]; break; }
+        }
+        if (picked.isRadio) {
+            if (driveMode) setDriveMode(false);
+            flipTo(4);
+            try { RadioService.play(this, RadioLogic.findIndexById(RadioLogic.defaultStations(), picked.query)); } catch (Throwable ignored) { }
+            Toast.makeText(this, "📻 Đang phát " + picked.title, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (playYoutubeAudio(picked.query)) {
+            Toast.makeText(this, picked.emoji + " Đang mở " + picked.title, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent search = new Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH");
+        search.putExtra(android.app.SearchManager.QUERY, picked.query);
+        search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startSafe(search);
+    }
+
+    private void showQuickAudioDialog() {
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 12, 20, 12);
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        TextView h1 = tv("NHẮC NHANH 1 CHẠM (GIỌNG NÓI / MP3)", 13, pal.muted, interSemi);
+        box.addView(h1, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 8));
+        for (int i = 0; i < QuickAudio.ANNOUNCEMENTS.length; i++) {
+            final QuickAudio.Announcement a = QuickAudio.ANNOUNCEMENTS[i];
+            String mp3 = prefs.getString(a.prefKey, "").trim();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(18, 12, 12, 12);
+            row.setMinimumHeight(74);
+            row.setBackground(round(pal.btn, 16, 0));
+
+            LinearLayout tc = new LinearLayout(this);
+            tc.setOrientation(LinearLayout.VERTICAL);
+            tc.addView(tv(a.emoji + "  " + a.title, 19, pal.text, interSemi));
+            tc.addView(tv(mp3.length() > 0 ? "MP3: " + new File(mp3).getName() : "Giọng nói TTS mặc định", 14, pal.muted, inter));
+            row.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView mp3Btn = tv("MP3", 15, pal.accent, interBold);
+            mp3Btn.setGravity(Gravity.CENTER);
+            mp3Btn.setPadding(14, 8, 14, 8);
+            mp3Btn.setBackground(round(pal.card, 16, pal.border));
+            mp3Btn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    prompt("Đường dẫn file MP3 cho \"" + a.title + "\"", prefs.getString(a.prefKey, ""),
+                            "/sdcard/Music/chao.mp3 (để trống = dùng giọng nói)", new TextCallback() {
+                        public void done(String val) {
+                            prefs.edit().putString(a.prefKey, val.trim()).apply();
+                            Toast.makeText(HomeActivity.this, val.trim().length() > 0 ? "Đã gán file MP3" : "Đã về giọng nói mặc định", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            });
+            row.addView(mp3Btn);
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    triggerAnnouncement(a);
+                }
+            });
+            box.addView(row, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 8, 0));
+        }
+
+        TextView h2 = tv("PHÁT NHANH NHẠC 1 CHẠM", 13, pal.muted, interSemi);
+        box.addView(h2, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 18, 8));
+        for (int i = 0; i < QuickAudio.PLAYLISTS.length; i++) {
+            final QuickAudio.QuickPlaylist pl = QuickAudio.PLAYLISTS[i];
+            TextView pBtn = tv(pl.emoji + "  " + pl.title, 19, pal.text, interSemi);
+            pBtn.setGravity(Gravity.CENTER_VERTICAL);
+            pBtn.setPadding(20, 14, 20, 14);
+            pBtn.setMinimumHeight(68);
+            pBtn.setBackground(round(pal.btn, 16, 0));
+            pBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    triggerQuickPlaylist(pl.id);
+                }
+            });
+            box.addView(pBtn, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 8, 0));
+        }
+
+        holder[0] = new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Phát nhanh & Nhắc thông báo")
+                .setView(sv)
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
     private void buildTrip(int x, int y, int w, int h) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -4762,9 +5424,9 @@ public class HomeActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         clp.leftMargin = 20; clp.rightMargin = 16;
         card.addView(col, clp);
-        TextView label = tv("Gợi ý lúc này", 14, pal.muted, interSemi);
+        TextView label = tv("Gợi ý lúc này · Chạm mở Sổ địa điểm", 14, pal.muted, interSemi);
         label.setAllCaps(true);
-        label.setLetterSpacing(0.08f);
+        label.setLetterSpacing(0.06f);
         col.addView(label);
         tripTitle = tv("", 24, pal.text, interBold);
         tripTitle.setSingleLine(true);
@@ -4779,12 +5441,14 @@ public class HomeActivity extends Activity {
         go.addView(gt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         go.setContentDescription("Bắt đầu dẫn đường");
         card.addView(go, llp(72, 72, 0, 0));
-        View.OnClickListener l = new View.OnClickListener() {
-            public void onClick(View v) { navigate(suggestKind()); }
-        };
-        go.setOnClickListener(l);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                SavedPlaces.Place sp = suggestedPlace();
+                if (sp != null) navigatePlaceById(sp.id); else navigate(suggestKind());
+            }
+        });
         card.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { askAddress(suggestKind(), false); }
+            public void onClick(View v) { showSavedPlacesDialog(); }
         });
     }
 
@@ -4801,6 +5465,9 @@ public class HomeActivity extends Activity {
                 if (sportHome()) openPanel(3, true);
                 else if (Build.VERSION.SDK_INT >= 23 && !hasLocationPerm()) weatherTap(); else pickSpeedThreshold();
             }
+        });
+        speedCard.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) { openFocusMode(); return true; }
         });
     }
 
@@ -5206,10 +5873,9 @@ public class HomeActivity extends Activity {
 
     private void updateTrip() {
         if (tripTitle == null) return;
-        String kind = suggestKind();
-        tripTitle.setText("work".equals(kind) ? "Đến công ty" : "Về nhà");
-        String addr = prefs.getString("addr_" + kind, "");
-        String sub = addr.length() > 0 ? addr : "Chạm để đặt địa chỉ " + ("work".equals(kind) ? "công ty" : "nhà");
+        SavedPlaces.Place sp = suggestedPlace();
+        tripTitle.setText(sp.emoji + " " + sp.label);
+        String sub = sp.hasAddress() ? sp.address : "Chạm để mở sổ 7 địa điểm quen thuộc";
         String due = car == null ? null : car.dueMessage();
         if (due != null) {
             tripSub.setSingleLine(false);
@@ -5220,28 +5886,14 @@ public class HomeActivity extends Activity {
     }
 
     private void navigate(final String kind) {
-        String addr = prefs.getString("addr_" + kind, "");
+        String addr = prefs.getString("addr_" + kind, "").trim();
         if (addr.length() == 0) { askAddress(kind, true); return; }
-        prefs.edit().putString("nav_dest", addr).putLong("nav_at", System.currentTimeMillis()).apply();
-        if (mapsInTile("google.navigation:q=" + Uri.encode(addr))) return;
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(addr)));
-        if (isInstalled("com.google.android.apps.maps")) i.setPackage("com.google.android.apps.maps");
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(i);
-        } catch (ActivityNotFoundException e) {
-            startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(addr))));
-        }
+        navigateQueryWithPreferredMap(addr);
     }
 
-    /** Dẫn đường tới nơi nói bằng tên (2.1.4) – Google Maps tự tìm địa điểm. */
+    /** Dẫn đường tới nơi nói bằng tên (2.1.4 / 2.7.0) – tôn trọng bản đồ ưa thích (Waze Mod / Vietmap / Google Maps). */
     private void navigateTo(String place) {
-        prefs.edit().putString("nav_dest", place).putLong("nav_at", System.currentTimeMillis()).apply();
-        if (mapsInTile("google.navigation:q=" + Uri.encode(place))) return;
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(place)));
-        if (isInstalled("com.google.android.apps.maps")) i.setPackage("com.google.android.apps.maps");
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try { startActivity(i); } catch (ActivityNotFoundException e) { startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))); }
+        navigateQueryWithPreferredMap(place);
     }
 
     private void askAddress(final String kind, final boolean thenGo) {
@@ -6667,6 +7319,7 @@ public class HomeActivity extends Activity {
         syncHolidayFxDriving();
         arriveOnLocation(now, raw);
         if (roadSource != null) roadSource.onLocation(l.getLatitude(), l.getLongitude(), heading, raw, now);
+        if (face == 1 && !mapEmb.active() && mapWeb != null) pushOsmPosition();
         checkOver();
         updateSpeedUi();
     }
@@ -9669,6 +10322,7 @@ public class HomeActivity extends Activity {
         updateSportHome();
         updateFuelChip();   // 2.1.79
         updateViewerSpeedUi(now, show, v);
+        updateFocusOverlay();
     }
 
     /** Hàm dùng chung để tô biển giới hạn tốc độ (Home & màn ảnh toàn màn hình). */
@@ -11095,7 +11749,12 @@ public class HomeActivity extends Activity {
     /** 2.1.68: mỗi lần khởi động – chờ nhận ra người (Bluetooth, tối đa 15 s) rồi mới chào. */
     private void speakBootGreeting() {
         if (!prefs.getBoolean("boot_greet", true)) return;
-        greetWait(0);
+        int delaySec = QuickAudio.normalizeDelaySec(prefs.getInt(QuickAudio.PREF_GREET_DELAY_SEC, 5));
+        if (delaySec <= 0) {
+            greetWait(0);
+        } else {
+            handler.postDelayed(new Runnable() { public void run() { greetWait(0); } }, delaySec * 1000L);
+        }
     }
 
     private void greetWait(final int n) {
@@ -11161,8 +11820,9 @@ public class HomeActivity extends Activity {
         String today = sayDate ? "Hôm nay " + DAYS[c.get(Calendar.DAY_OF_WEEK) - 1].toLowerCase(Locale.ROOT)
                 + ", ngày " + c.get(Calendar.DAY_OF_MONTH) + " tháng " + (c.get(Calendar.MONTH) + 1) + "." : "";
         String quick = quickGreetLine(part, greetName().replaceAll("[\\p{So}\\p{Cn}\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}]", "").trim(), nth, gKey);
+        String rideSuffix = nth < 2 ? QuickAudio.rideModeSuffix(prefs.getInt(QuickAudio.PREF_RIDE_MODE, QuickAudio.RIDE_FAMILY)) : "";
         wishSpokenAt = SystemClock.elapsedRealtime();   // khỏi đọc lặp câu chúc ngay sau đó
-        speakClean(quick);
+        speakClean(quick + rideSuffix);
         if (today.length() > 0 && nth < 2) speakQueued(today);
         if (belt.length() > 0) speakQueued(belt.replaceAll("[\\p{So}\\p{Cn}\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}]", "").trim());
     }
@@ -12960,6 +13620,23 @@ public class HomeActivity extends Activity {
                 prefs.getBoolean("boot_greet", true), new Runnable() {
             public void run() { prefs.edit().putBoolean("boot_greet", !prefs.getBoolean("boot_greet", true)).apply(); refreshSettings(); }
         });
+        segRow(s, R.drawable.ic_heart, 0xFFF5A524, "Độ trễ chào (tránh camera lùi)", QuickAudio.DELAY_LABELS,
+                QuickAudio.delayIndex(prefs.getInt(QuickAudio.PREF_GREET_DELAY_SEC, 5)), new SegCallback() {
+            public void picked(int i) {
+                prefs.edit().putInt(QuickAudio.PREF_GREET_DELAY_SEC, QuickAudio.DELAY_OPTIONS[i]).apply();
+                refreshSettings();
+            }
+        });
+        segRow(s, R.drawable.ic_car, 0xFF3DA9FC, "Chế độ đi xe", QuickAudio.RIDE_MODE_LABELS,
+                QuickAudio.normalizeRideMode(prefs.getInt(QuickAudio.PREF_RIDE_MODE, QuickAudio.RIDE_FAMILY)), new SegCallback() {
+            public void picked(int i) {
+                prefs.edit().putInt(QuickAudio.PREF_RIDE_MODE, i).apply();
+                refreshSettings();
+            }
+        });
+        row(s, R.drawable.ic_music, 0xFFEC4899, "Phát nhanh & Nhắc thông báo (MP3 / TTS)",
+                "Nút chào khách, dặn dò an toàn, đến nơi & 6 playlist 1 chạm",
+                new Runnable() { public void run() { showQuickAudioDialog(); } });
         row(s, R.drawable.ic_car, 0xFFF5A524, "Khung giờ đưa đón con", schoolWindowSummary(),
                 new Runnable() { public void run() { showSchoolWindowDialog(); } });
         toggleRow(s, R.drawable.ic_house, 0xFF22C55E, "Chào khi tới nhà/công ty", "Đến công ty chúc làm việc, về nhà chào ấm áp (chuyến ≥ 1 km, trong 200 m)",
@@ -13048,6 +13725,19 @@ public class HomeActivity extends Activity {
         row(s, R.drawable.ic_house, 0xFF3DA9FC, "Đặt vị trí hiện tại làm nhà", placeCoordSub("home"), new Runnable() { public void run() { pinCurrentPlace("home"); } });   // 2.1.80
         row(s, R.drawable.ic_work, 0xFF8B7CF6, "Địa chỉ công ty", emptyAs(prefs.getString("addr_work", ""), "Chưa đặt"), new Runnable() { public void run() { askAddress("work", false); } });
         row(s, R.drawable.ic_work, 0xFF8B7CF6, "Đặt vị trí hiện tại làm công ty", placeCoordSub("work"), new Runnable() { public void run() { pinCurrentPlace("work"); } });   // 2.1.80
+        row(s, R.drawable.ic_nav, 0xFF22C55E, "Sổ 7 địa điểm quen thuộc", "Nhà, Công ty, Trường con, Cơ quan vợ, Nhà nội, Nhà ngoại, Đi xa",
+                new Runnable() { public void run() { showSavedPlacesDialog(); } });
+        long etcBalS = prefs.getLong(EtcTracker.PREF_BALANCE, -1L);
+        String etcProvS = prefs.getString(EtcTracker.PREF_PROVIDER, "");
+        row(s, R.drawable.ic_car, 0xFF28E1D4, "Theo dõi VETC / ePass",
+                etcBalS >= 0 ? (etcProvS.length() > 0 ? etcProvS : "ETC") + " · " + EtcTracker.formatFull(etcBalS) : "Tự đọc thông báo qua trạm BOT · chạm để xem/chỉnh",
+                new Runnable() { public void run() { showEtcDialog(); } });
+        row(s, R.drawable.ic_car, 0xFFF5A524, "Đồng hồ lái liên tục & Đổi tài xế",
+                "Đang lái " + FatigueTracker.formatDuration(fatigue.drivingMs()) + " · tự tạm dừng 3–15p, đổi tài xế 1 chạm",
+                new Runnable() { public void run() { showFatigueDialog(); } });
+        row(s, R.drawable.ic_moon, 0xFF8B7CF6, "Chế độ Tập trung ban đêm",
+                "Màn đen AMOLED chống chói khi đi cao tốc (hoặc giữ ô Tốc độ)",
+                new Runnable() { public void run() { closePanel(); openFocusMode(); } });
 
         s = section(c[1], "Vợ Ngồi Cạnh & giọng nói");
         toggleRow(s, R.drawable.ic_music, 0xFFE91E8C, "Vợ Ngồi Cạnh", "Nhắc khéo như người nhà ngồi cạnh (khu dân cư, camera, cấm vượt, mệt mỏi…) · luật cục bộ, không tốn AI khi lái",
@@ -22246,6 +22936,23 @@ public class HomeActivity extends Activity {
                     closeAi(); prefs.edit().putString("theme", "day").apply(); build(); return vm.reply;
                 case VoiceRouter.ACT_APP_PAIRS:
                     closeAi(); showAppPairsDialog(); return vm.reply;
+                case VoiceRouter.ACT_ETC_STATUS:
+                    closeAi(); showEtcDialog(); return vm.reply;
+                case VoiceRouter.ACT_SWAP_DRIVER:
+                    closeAi(); resetFatigueDriver(); return vm.reply;
+                case VoiceRouter.ACT_FIND_REST:
+                    closeAi(); findNearbyOnMap("trạm dừng nghỉ"); return vm.reply;
+                case VoiceRouter.ACT_FIND_GAS:
+                    closeAi(); findNearbyOnMap("cây xăng gần nhất"); return vm.reply;
+                case VoiceRouter.ACT_FOCUS_MODE:
+                    closeAi(); openFocusMode(); return vm.reply;
+                case VoiceRouter.ACT_SAVED_PLACE:
+                    closeAi(); navigatePlaceById(vm.arg); return vm.reply;
+                case VoiceRouter.ACT_QUICK_PLAY:
+                    closeAi();
+                    if (vm.arg.length() > 0) triggerQuickPlaylist(vm.arg);
+                    else showQuickAudioDialog();
+                    return vm.reply;
             }
         }
         String s = " " + q.toLowerCase(new Locale("vi", "VN")).replaceAll("[.,!?]", " ") + " ";

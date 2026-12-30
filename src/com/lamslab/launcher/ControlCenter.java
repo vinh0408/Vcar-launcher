@@ -45,6 +45,9 @@ final class ControlCenter {
         void openEq();
         void openNotificationAccess();
         void toggleDayNight();
+        void openFocusMode();
+        void openSavedPlaces();
+        void openQuickAudio();
         void onDismiss();
     }
 
@@ -139,11 +142,40 @@ final class ControlCenter {
         hdr.addView(close, new LinearLayout.LayoutParams(54, 54));
         panel.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // Quick Driver Action Row: Tập trung đêm · Địa điểm · Phát nhanh & Nhắc
+        LinearLayout quickBar = new LinearLayout(act);
+        quickBar.setOrientation(LinearLayout.HORIZONTAL);
+        TextView focusBtn = chipBtn("🌙 Tập trung", pal.btn, pal.text);
+        focusBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { dismiss(); if (host != null) host.openFocusMode(); }
+        });
+        LinearLayout.LayoutParams ql1 = new LinearLayout.LayoutParams(0, 56, 1f);
+        ql1.rightMargin = 10;
+        quickBar.addView(focusBtn, ql1);
+
+        TextView placeBtn = chipBtn("📍 Địa điểm", pal.btn, pal.text);
+        placeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { dismiss(); if (host != null) host.openSavedPlaces(); }
+        });
+        LinearLayout.LayoutParams ql2 = new LinearLayout.LayoutParams(0, 56, 1f);
+        ql2.rightMargin = 10;
+        quickBar.addView(placeBtn, ql2);
+
+        TextView audioBtn = chipBtn("🔊 Phát nhanh", pal.btn, pal.accent);
+        audioBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { dismiss(); if (host != null) host.openQuickAudio(); }
+        });
+        quickBar.addView(audioBtn, new LinearLayout.LayoutParams(0, 56, 1f));
+
+        LinearLayout.LayoutParams qblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qblp.topMargin = 14;
+        panel.addView(quickBar, qblp);
+
         // Main body: stacked vertically on portrait screens, 2 columns on landscape screens
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = 20;
+        blp.topMargin = 16;
         panel.addView(body, blp);
 
         // Quick Toggles + Sliders block
