@@ -113,6 +113,32 @@ public class VetcRoadTest {
         comp.setVetcEnabled(false);
         ok(!comp.isVetcActive(51000L) && "OSM".equals(comp.name()), "tắt VETC trả ngay về OSM");
 
+        // 8. Hỗ trợ Vietmap (Live / S2 / S1) dạng tuỳ chọn (mặc định tắt)
+        ok(VetcRoadParser.isVietmapPackage("vn.vietmap.live"), "nhận diện Vietmap Live");
+        ok(VetcRoadParser.isVietmapPackage("com.vietmap.s2"), "nhận diện Vietmap S2");
+        ok("Vietmap".equals(VetcRoadParser.sourceLabelForPackage("vn.vietmap.live")), "nhãn nguồn Vietmap");
+        ok("VETC".equals(VetcRoadParser.sourceLabelForPackage("com.vetc.customer")), "nhãn nguồn VETC");
+
+        RoadSource.Snapshot vmNotif = VetcRoadParser.parseNotification(
+                "vn.vietmap.live", "VIETMAP Live", "Tốc độ tối đa 60 km/h · Camera đèn đỏ phía trước 250m", "", 60000L);
+        ok(vmNotif != null && vmNotif.speedLimit == 60, "đọc giới hạn 60 km/h từ Vietmap Live");
+        ok(vmNotif != null && !vmNotif.upcoming.isEmpty() && vmNotif.upcoming.get(0).dist == 250, "đọc camera đèn đỏ 250m từ Vietmap Live");
+
+        // Mặc định vietmapAllowed=false -> bỏ qua tín hiệu Vietmap dù nguồn tổng đang bật
+        comp.configureExternal(true, true, false);
+        comp.pushExternalSnapshot("Vietmap", vmNotif, "Bong bóng nổi", 61000L);
+        ok(!comp.isExternalActive(62000L) && "OSM".equals(comp.name()), "mặc định tắt Vietmap sẽ bỏ qua tín hiệu Vietmap");
+
+        // Khi người dùng chủ động bật tuỳ chọn Vietmap -> nhận tín hiệu và đổi nhãn thành Vietmap
+        comp.configureExternal(true, true, true);
+        comp.pushExternalSnapshot("Vietmap", vmNotif, "Bong bóng nổi", 63000L);
+        ok(comp.isExternalActive(64000L) && "Vietmap".equals(comp.name()), "khi bật tuỳ chọn Vietmap sẽ đổi nhãn nguồn sang Vietmap");
+        ok(comp.currentAt(64000L).speedLimit == 60 && "Đường Láng".equals(comp.currentAt(64000L).roadName), "Vietmap ưu tiên tốc độ 60 và giữ tên đường OSM");
+
+        // Chuẩn hoá tuỳ chọn tự chạy ngầm khi nổ máy
+        ok(CompositeRoadSource.normalizeAutostart(99) == CompositeRoadSource.AUTOSTART_OFF, "giá trị lạ về Tắt");
+        ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_VIETMAP) == CompositeRoadSource.AUTOSTART_VIETMAP, "giữ tuỳ chọn Vietmap");
+
         System.out.println("VetcRoadTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);
     }

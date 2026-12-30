@@ -37,6 +37,28 @@ public final class VetcRoadParser {
         return low.contains("vetc");
     }
 
+    /** Kiểm tra package có thuộc ứng dụng Vietmap (Live / S2 / S1) hay không. */
+    public static boolean isVietmapPackage(String pkg) {
+        if (pkg == null || pkg.length() == 0) return false;
+        String low = pkg.toLowerCase(Locale.ROOT);
+        for (String p : HomeMapConfig.VIETMAP_KNOWN_PKGS) {
+            if (p.equals(low)) return true;
+        }
+        return low.contains("vietmap");
+    }
+
+    /** Kiểm tra package có nằm trong danh sách app cảnh báo tốc độ được hỗ trợ (VETC hoặc Vietmap). */
+    public static boolean isSupportedExternalPackage(String pkg) {
+        return isVetcPackage(pkg) || isVietmapPackage(pkg);
+    }
+
+    /** Tên hiển thị ngắn cho nhãn nguồn tốc độ ("Vietmap" / "VETC" / ""). */
+    public static String sourceLabelForPackage(String pkg) {
+        if (isVietmapPackage(pkg)) return "Vietmap";
+        if (isVetcPackage(pkg)) return "VETC";
+        return "";
+    }
+
     /** Kiểm tra số km/h có nằm trong bộ biển giới hạn tốc độ hợp lệ tại Việt Nam hay không. */
     public static boolean isValidSpeedLimit(int kmh) {
         for (int v : VALID_LIMITS) if (v == kmh) return true;
@@ -51,9 +73,9 @@ public final class VetcRoadParser {
         return s.replaceAll("\\s+", " ").trim();
     }
 
-    /** Phân tích thông báo chạy nền / cảnh báo tốc độ từ ứng dụng VETC. Trả null nếu không phải cảnh báo tốc độ/biển báo. */
+    /** Phân tích thông báo chạy nền / cảnh báo tốc độ từ VETC hoặc Vietmap. Trả null nếu không chứa tốc độ/biển báo. */
     public static RoadSource.Snapshot parseNotification(String pkg, String title, String text, String sub, long nowMs) {
-        if (!isVetcPackage(pkg)) return null;
+        if (!isSupportedExternalPackage(pkg)) return null;
         String combined = joinNonEmpty(" · ", title, text, sub);
         String norm = normalize(combined);
         if (norm.length() == 0) return null;
@@ -75,14 +97,14 @@ public final class VetcRoadParser {
             }
         }
 
-        // Các biển báo giao thông phổ biến trên VETC
+        // Các biển báo giao thông phổ biến trên VETC và Vietmap
         int baseDist = extractFirstDist(norm, 300);
-        if (containsAny(norm, "camera phat nguoi", "camera toc do", "camera giao thong", "camera phia truoc", "co camera")) {
-            int camType = norm.contains("camera phat nguoi") ? RoadAlerts.CAM_PENALTY
+        if (containsAny(norm, "camera phat nguoi", "camera toc do", "camera giao thong", "camera phia truoc", "co camera", "camera den do")) {
+            int camType = norm.contains("camera phat nguoi") || norm.contains("camera den do") ? RoadAlerts.CAM_PENALTY
                     : (norm.contains("camera toc do") ? RoadAlerts.CAM_SPEED : RoadAlerts.CAM_PENALTY);
             upcoming.add(new RoadAlerts.Alert(camType, baseDist, speedLimit));
         }
-        if (containsAny(norm, "het khu dong dan cu", "ra khoi khu dan cu", "ra khoi khu dong dan cu")) {
+        if (containsAny(norm, "het khu dong dan cu", "ra khoi khu dan cu", "ra khoi khu dong dan cu", "het khu dan cu")) {
             upcoming.add(new RoadAlerts.Alert(RoadAlerts.RES_OUT, baseDist, 0));
         } else if (containsAny(norm, "khu dong dan cu", "khu dan cu")) {
             resIn = true;

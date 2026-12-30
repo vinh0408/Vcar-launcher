@@ -16,8 +16,8 @@ import java.util.List;
 /**
  * Dịch vụ Trợ năng:
  *  1. Lọc phím vô lăng toàn cục khi launcher không có tiêu điểm.
- *  2. Tuỳ chọn đọc tốc độ giới hạn / biển báo từ bong bóng nổi hoặc cửa sổ của RIÊNG app VETC
- *     (bỏ qua hoàn toàn mọi ứng dụng khác, chỉ chạy khi người dùng bật trong Cài đặt).
+ *  2. Tuỳ chọn đọc tốc độ giới hạn / biển báo từ bong bóng nổi hoặc cửa sổ của RIÊNG app VETC / Vietmap
+ *     (bỏ qua hoàn toàn mọi ứng dụng khác, chỉ chạy khi người dùng bật từng tuỳ chọn trong Cài đặt).
  */
 public class KeyService extends AccessibilityService {
 
@@ -26,17 +26,25 @@ public class KeyService extends AccessibilityService {
     }
 
     interface VetcWindowHook {
-        void onVetcWindow(RoadSource.Snapshot snap);
+        void onVetcWindow(String sourceName, RoadSource.Snapshot snap);
     }
 
     static volatile KeyHook hook;
     static volatile VetcWindowHook vetcHook;
     static volatile boolean vetcReadEnabled;
+    static volatile boolean vietmapReadEnabled;
 
     private long lastVetcScanAt;
     private static final long VETC_SCAN_INTERVAL_MS = 400L;
     private static final int MAX_TOKENS = 40;
     private static final int MAX_DEPTH = 10;
+
+    private static boolean isPackageAllowedForWindowRead(String pkg) {
+        if (pkg == null || pkg.length() == 0) return false;
+        if (vietmapReadEnabled && VetcRoadParser.isVietmapPackage(pkg)) return true;
+        if (vetcReadEnabled && VetcRoadParser.isVetcPackage(pkg)) return true;
+        return false;
+    }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
@@ -51,7 +59,7 @@ public class KeyService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (!vetcReadEnabled || event == null) return;
+        if ((!vetcReadEnabled && !vietmapReadEnabled) || event == null) return;
         VetcWindowHook vh = vetcHook;
         if (vh == null) return;
 
@@ -60,19 +68,21 @@ public class KeyService extends AccessibilityService {
 
         CharSequence evPkgCs = event.getPackageName();
         String evPkg = evPkgCs != null ? evPkgCs.toString() : "";
-        boolean evIsVetc = VetcRoadParser.isVetcPackage(evPkg);
+        boolean evAllowed = isPackageAllowedForWindowRead(evPkg);
 
-        // Nếu sự kiện không đến từ VETC, chỉ quét nhẹ cửa sổ nổi của VETC mỗi 1,2 giây (để bắt bong bóng nổi VETC đè lên launcher)
-        if (!evIsVetc && now - lastVetcScanAt < 1200L) return;
+        // Nếu sự kiện không đến từ VETC/Vietmap, chỉ quét nhẹ cửa sổ nổi mỗi 1,2 giây (để bắt bong bóng nổi đè lên launcher)
+        if (!evAllowed && now - lastVetcScanAt < 1200L) return;
         lastVetcScanAt = now;
 
         List<String> tokens = new ArrayList<String>();
+        String matchedPkg = "";
         try {
-            if (evIsVetc) {
+            if (evAllowed) {
                 AccessibilityNodeInfo src = event.getSource();
                 if (src != null) {
                     collectTokens(src, tokens, 0);
                     safeRecycle(src);
+                    if (!tokens.isEmpty()) matchedPkg = evPkg;
                 }
             }
             if (tokens.isEmpty() && Build.VERSION.SDK_INT >= 21) {
@@ -85,10 +95,14 @@ public class KeyService extends AccessibilityService {
                         try {
                             root = w.getRoot();
                             if (root == null) continue;
-                            CharSequence rPkg = root.getPackageName();
-                            if (rPkg == null || !VetcRoadParser.isVetcPackage(rPkg.toString())) continue;
+                            CharSequence rPkgCs = root.getPackageName();
+                            String rPkg = rPkgCs != null ? rPkgCs.toString() : "";
+                            if (!isPackageAllowedForWindowRead(rPkg)) continue;
                             collectTokens(root, tokens, 0);
-                            if (!tokens.isEmpty()) break;
+                            if (!tokens.isEmpty()) {
+                                matchedPkg = rPkg;
+                                break;
+                            }
                         } finally {
                             safeRecycle(root);
                         }
@@ -97,10 +111,13 @@ public class KeyService extends AccessibilityService {
             }
         } catch (Throwable ignored) { }
 
-        if (tokens.isEmpty()) return;
+        if (tokens.isEmpty() || matchedPkg.length() == 0) return;
         RoadSource.Snapshot snap = VetcRoadParser.parseWindowTokens(tokens, now);
         if (snap != null) {
-            try { vh.onVetcWindow(snap); } catch (Throwable ignored) { }
+            String srcName = VetcRoadParser.sourceLabelForPackage(matchedPkg);
+            if (srcName.length() > 0) {
+                try { vh.onVetcWindow(srcName, snap); } catch (Throwable ignored) { }
+            }
         }
     }
 

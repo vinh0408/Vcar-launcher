@@ -3,36 +3,49 @@ package com.lamslab.launcher;
 import java.util.List;
 
 /**
- * Nguồn thông tin đoạn đường kết hợp (VETC ưu tiên -> tự rơi về OpenStreetMap):
- *  - Khi ứng dụng VETC đang bật "Cảnh báo tốc độ" (chạy nền hoặc bong bóng nổi) và gửi dữ liệu mới
- *    trong vòng {@link #VETC_TTL_MS}, ưu tiên hiển thị tốc độ giới hạn & biển báo từ VETC,
- *    đồng thời vẫn giữ tên đường từ OpenStreetMap để giao diện đầy đủ nhất.
- *  - Khi VETC không chạy hoặc hết hạn dữ liệu, tự động rơi về OpenStreetMap liền mạch.
+ * Nguồn thông tin đoạn đường kết hợp (tuỳ chọn ưu tiên VETC / Vietmap -> tự rơi về OpenStreetMap):
+ *  - Mỗi nguồn ngoài (VETC, Vietmap) có công tắc bật/tắt riêng trong Cài đặt.
+ *  - Khi ứng dụng ngoài đang chạy nền hoặc hiện bong bóng nổi và gửi dữ liệu mới trong vòng
+ *    {@link #VETC_TTL_MS}, ưu tiên hiển thị tốc độ giới hạn & biển báo từ app ngoài,
+ *    đồng thời vẫn giữ tên đường từ OpenStreetMap.
+ *  - Khi tắt app ngoài hoặc hết hạn dữ liệu, tự động rơi về OpenStreetMap liền mạch.
  *
  * Thuần Java để chạy unit test trực tiếp.
  */
 public final class CompositeRoadSource implements RoadSource {
-    public static final String PREF_VETC_SPEED_MODE = "vetc_speed_mode";     // 0=Ưu tiên VETC + OSM, 1=Chỉ OSM
-    public static final String PREF_VETC_READ_WINDOW = "vetc_read_window";   // đọc bong bóng nổi VETC qua Trợ năng
-    public static final String PREF_VETC_MUTE_DUP_VOICE = "vetc_mute_dup_voice"; // tắt giọng báo tốc độ trùng khi VETC đang chạy
+    public static final String PREF_VETC_SPEED_MODE = "vetc_speed_mode";         // 0=Ưu tiên ngoài + OSM, 1=Chỉ OSM
+    public static final String PREF_VETC_SPEED_ON = "vetc_speed_on";             // bật đọc từ VETC (mặc định true)
+    public static final String PREF_VIETMAP_SPEED_ON = "vietmap_speed_on";       // bật đọc từ Vietmap (mặc định false - tuỳ chọn)
+    public static final String PREF_VETC_READ_WINDOW = "vetc_read_window";       // đọc bong bóng nổi qua Trợ năng
+    public static final String PREF_VETC_MUTE_DUP_VOICE = "vetc_mute_dup_voice"; // tắt giọng báo tốc độ trùng khi app ngoài đang chạy
+    public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC
 
     public static final int MODE_VETC_FIRST = 0;
     public static final int MODE_OSM_ONLY = 1;
-    public static final String[] MODE_LABELS = {"VETC + OSM", "Chỉ OSM"};
+    public static final String[] MODE_LABELS = {"App ngoài + OSM", "Chỉ OSM"};
 
-    /** Thời gian giữ hiệu lực dữ liệu VETC sau lần cập nhật gần nhất (30 giây). */
+    public static final int AUTOSTART_OFF = 0;
+    public static final int AUTOSTART_VIETMAP = 1;
+    public static final int AUTOSTART_VETC = 2;
+    public static final String[] AUTOSTART_LABELS = {"Tắt", "Vietmap", "VETC"};
+
+    /** Thời gian giữ hiệu lực dữ liệu ngoài sau lần cập nhật gần nhất (30 giây). */
     public static final long VETC_TTL_MS = 30000L;
 
     private final RoadSource fallback;
-    private volatile boolean vetcEnabled;
-    private volatile Snapshot vetcSnap = Snapshot.EMPTY;
-    private volatile long vetcUpdatedAtMs;
-    private volatile String vetcChannel = "";   // "Thông báo" hoặc "Bong bóng nổi"
+    private volatile boolean externalMasterEnabled;
+    private volatile boolean vetcAllowed = true;
+    private volatile boolean vietmapAllowed = false;
+
+    private volatile Snapshot extSnap = Snapshot.EMPTY;
+    private volatile long extUpdatedAtMs;
+    private volatile String extSourceName = "";   // "Vietmap" hoặc "VETC"
+    private volatile String extChannel = "";      // "Thông báo" hoặc "Bong bóng nổi"
     private volatile Runnable listener;
 
-    public CompositeRoadSource(RoadSource fallback, boolean vetcEnabled) {
+    public CompositeRoadSource(RoadSource fallback, boolean externalEnabled) {
         this.fallback = fallback;
-        this.vetcEnabled = vetcEnabled;
+        this.externalMasterEnabled = externalEnabled;
         if (this.fallback != null) {
             this.fallback.setListener(new Runnable() {
                 @Override public void run() { notifyListener(); }
@@ -40,69 +53,122 @@ public final class CompositeRoadSource implements RoadSource {
         }
     }
 
-    public void setVetcEnabled(boolean enabled) {
-        this.vetcEnabled = enabled;
-        if (!enabled) {
-            vetcSnap = Snapshot.EMPTY;
-            vetcUpdatedAtMs = 0L;
-            vetcChannel = "";
+    public static int normalizeAutostart(int v) {
+        return v >= AUTOSTART_OFF && v <= AUTOSTART_VETC ? v : AUTOSTART_OFF;
+    }
+
+    /** Cấu hình công tắc tổng + công tắc riêng cho VETC và Vietmap. */
+    public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap) {
+        this.externalMasterEnabled = masterEnabled;
+        this.vetcAllowed = allowVetc;
+        this.vietmapAllowed = allowVietmap;
+        if (!masterEnabled
+                || ("VETC".equals(extSourceName) && !allowVetc)
+                || ("Vietmap".equals(extSourceName) && !allowVietmap)) {
+            clearExternal();
+        } else {
+            notifyListener();
         }
-        notifyListener();
+    }
+
+    /** Tương thích ngược với v2.8.0: bật/tắt công tắc tổng nguồn ngoài. */
+    public void setVetcEnabled(boolean enabled) {
+        configureExternal(enabled, vetcAllowed, vietmapAllowed);
     }
 
     public boolean isVetcEnabled() {
-        return vetcEnabled;
+        return externalMasterEnabled && vetcAllowed;
     }
 
-    /** Đẩy dữ liệu tốc độ / biển báo mới đọc từ VETC (từ luồng chính hoặc dịch vụ). */
+    public boolean isVietmapEnabled() {
+        return externalMasterEnabled && vietmapAllowed;
+    }
+
+    public boolean isSourceAllowed(String sourceName) {
+        if (!externalMasterEnabled) return false;
+        if ("Vietmap".equals(sourceName)) return vietmapAllowed;
+        if ("VETC".equals(sourceName)) return vetcAllowed;
+        return false;
+    }
+
+    /** Tương thích ngược: đẩy dữ liệu từ VETC. */
     public void pushVetcSnapshot(Snapshot snap, String channel, long nowMs) {
-        if (!vetcEnabled || snap == null) return;
+        pushExternalSnapshot("VETC", snap, channel, nowMs);
+    }
+
+    /** Đẩy dữ liệu tốc độ / biển báo mới đọc từ nguồn ngoài ("Vietmap" hoặc "VETC"). */
+    public void pushExternalSnapshot(String sourceName, Snapshot snap, String channel, long nowMs) {
+        if (snap == null || !isSourceAllowed(sourceName)) return;
         boolean hasData = snap.speedLimit > 0 || !snap.upcoming.isEmpty() || snap.noPass || snap.resIn;
         if (!hasData) return;
 
-        // Giữ tốc độ giới hạn gần nhất nếu sự kiện chỉ chứa biển báo phụ (vd vừa báo camera/khu dân cư)
-        Snapshot prev = vetcSnap;
-        boolean prevFresh = vetcUpdatedAtMs > 0 && nowMs - vetcUpdatedAtMs <= VETC_TTL_MS;
-        int lim = snap.speedLimit > 0 ? snap.speedLimit : (prevFresh ? prev.speedLimit : 0);
-        List<RoadAlerts.Alert> up = !snap.upcoming.isEmpty() ? snap.upcoming : (prevFresh ? prev.upcoming : snap.upcoming);
-        boolean noPass = snap.noPass || (prevFresh && prev.noPass && snap.speedLimit <= 0);
-        boolean resIn = snap.resIn || (prevFresh && prev.resIn && snap.speedLimit <= 0);
+        Snapshot prev = extSnap;
+        boolean sameSourceFresh = sourceName.equals(extSourceName)
+                && extUpdatedAtMs > 0 && nowMs >= extUpdatedAtMs && (nowMs - extUpdatedAtMs) <= VETC_TTL_MS;
+        int lim = snap.speedLimit > 0 ? snap.speedLimit : (sameSourceFresh ? prev.speedLimit : 0);
+        List<RoadAlerts.Alert> up = !snap.upcoming.isEmpty() ? snap.upcoming : (sameSourceFresh ? prev.upcoming : snap.upcoming);
+        boolean noPass = snap.noPass || (sameSourceFresh && prev.noPass && snap.speedLimit <= 0);
+        boolean resIn = snap.resIn || (sameSourceFresh && prev.resIn && snap.speedLimit <= 0);
 
-        vetcSnap = new Snapshot(lim, snap.roadName, up, snap.sticky, noPass, resIn, nowMs);
-        vetcUpdatedAtMs = nowMs;
-        vetcChannel = channel != null ? channel : "";
+        extSnap = new Snapshot(lim, snap.roadName, up, snap.sticky, noPass, resIn, nowMs);
+        extUpdatedAtMs = nowMs;
+        extSourceName = sourceName;
+        extChannel = channel != null ? channel : "";
         notifyListener();
     }
 
-    /** Xoá trạng thái VETC ngay (vd khi thông báo VETC bị đóng). */
+    /** Xoá trạng thái nguồn ngoài ngay (hoặc chỉ xoá nếu khớp nguồn). */
+    public void clearExternal(String sourceName) {
+        if (extUpdatedAtMs == 0L) return;
+        if (sourceName != null && sourceName.length() > 0 && !sourceName.equals(extSourceName)) return;
+        clearExternal();
+    }
+
+    public void clearExternal() {
+        if (extUpdatedAtMs == 0L && extSourceName.length() == 0) return;
+        extSnap = Snapshot.EMPTY;
+        extUpdatedAtMs = 0L;
+        extSourceName = "";
+        extChannel = "";
+        notifyListener();
+    }
+
     public void clearVetc() {
-        if (vetcUpdatedAtMs == 0L) return;
-        vetcSnap = Snapshot.EMPTY;
-        vetcUpdatedAtMs = 0L;
-        vetcChannel = "";
-        notifyListener();
+        clearExternal("VETC");
     }
 
-    /** VETC đang còn dữ liệu tươi hay không. */
+    /** Có bất kỳ nguồn ngoài (Vietmap / VETC) nào đang còn dữ liệu tươi hay không. */
+    public boolean isExternalActive(long nowMs) {
+        return externalMasterEnabled && extUpdatedAtMs > 0 && extSourceName.length() > 0
+                && isSourceAllowed(extSourceName)
+                && nowMs >= extUpdatedAtMs && (nowMs - extUpdatedAtMs) <= VETC_TTL_MS;
+    }
+
     public boolean isVetcActive(long nowMs) {
-        return vetcEnabled && vetcUpdatedAtMs > 0 && nowMs >= vetcUpdatedAtMs && (nowMs - vetcUpdatedAtMs) <= VETC_TTL_MS;
+        return isExternalActive(nowMs);
+    }
+
+    public String activeExternalName(long nowMs) {
+        return isExternalActive(nowMs) ? extSourceName : "";
     }
 
     @Override
     public String name() {
-        // Khi VETC đang có dữ liệu (chưa quá hạn) thì gắn nhãn "VETC", ngược lại dùng tên fallback ("OSM")
-        if (vetcEnabled && vetcUpdatedAtMs > 0 && vetcSnap.speedLimit > 0) return "VETC";
+        if (externalMasterEnabled && extUpdatedAtMs > 0 && extSourceName.length() > 0 && extSnap.speedLimit > 0) {
+            return extSourceName;
+        }
         return fallback != null ? fallback.name() : "OSM";
     }
 
     public String activeName(long nowMs) {
-        if (isVetcActive(nowMs)) return "VETC";
+        if (isExternalActive(nowMs)) return extSourceName;
         return fallback != null ? fallback.name() : "OSM";
     }
 
     @Override
     public boolean isEnabled() {
-        return vetcEnabled || (fallback != null && fallback.isEnabled());
+        return (externalMasterEnabled && (vetcAllowed || vietmapAllowed))
+                || (fallback != null && fallback.isEnabled());
     }
 
     @Override
@@ -112,26 +178,26 @@ public final class CompositeRoadSource implements RoadSource {
 
     @Override
     public boolean isActive(long nowMs) {
-        return isVetcActive(nowMs) || (fallback != null && fallback.isActive(nowMs));
+        return isExternalActive(nowMs) || (fallback != null && fallback.isActive(nowMs));
     }
 
     @Override
     public Snapshot current() {
-        return currentAt(vetcUpdatedAtMs > 0 ? vetcUpdatedAtMs : 0L, false);
+        return currentAt(extUpdatedAtMs > 0 ? extUpdatedAtMs : 0L, false);
     }
 
-    /** Lấy ảnh chụp ưu tiên VETC tại thời điểm nowMs (nếu VETC quá hạn -> fallback OSM). */
+    /** Lấy ảnh chụp ưu tiên app ngoài tại thời điểm nowMs (nếu quá hạn -> fallback OSM). */
     public Snapshot currentAt(long nowMs) {
         return currentAt(nowMs, true);
     }
 
     private Snapshot currentAt(long nowMs, boolean checkExpiry) {
         Snapshot fb = fallback != null ? fallback.current() : Snapshot.EMPTY;
-        boolean useVetc = vetcEnabled && vetcUpdatedAtMs > 0
-                && (!checkExpiry || (nowMs >= vetcUpdatedAtMs && (nowMs - vetcUpdatedAtMs) <= VETC_TTL_MS));
-        if (!useVetc) return fb;
+        boolean useExt = externalMasterEnabled && extUpdatedAtMs > 0 && isSourceAllowed(extSourceName)
+                && (!checkExpiry || (nowMs >= extUpdatedAtMs && (nowMs - extUpdatedAtMs) <= VETC_TTL_MS));
+        if (!useExt) return fb;
 
-        Snapshot v = vetcSnap;
+        Snapshot v = extSnap;
         int lim = v.speedLimit > 0 ? v.speedLimit : fb.speedLimit;
         String roadName = (v.roadName != null && v.roadName.length() > 0) ? v.roadName : fb.roadName;
         List<RoadAlerts.Alert> upcoming = !v.upcoming.isEmpty() ? v.upcoming : fb.upcoming;
@@ -144,12 +210,8 @@ public final class CompositeRoadSource implements RoadSource {
 
     @Override
     public void onLocation(double lat, double lon, float bearing, float speedKmh, long nowMs) {
-        // Nếu VETC đã hết hạn quá lâu -> xoá để trả nhãn name() về OSM
-        if (vetcUpdatedAtMs > 0 && nowMs - vetcUpdatedAtMs > VETC_TTL_MS) {
-            vetcSnap = Snapshot.EMPTY;
-            vetcUpdatedAtMs = 0L;
-            vetcChannel = "";
-            notifyListener();
+        if (extUpdatedAtMs > 0 && nowMs - extUpdatedAtMs > VETC_TTL_MS) {
+            clearExternal();
         }
         if (fallback != null) fallback.onLocation(lat, lon, bearing, speedKmh, nowMs);
     }
@@ -162,15 +224,18 @@ public final class CompositeRoadSource implements RoadSource {
     @Override
     public String statusText(long nowMs) {
         StringBuilder sb = new StringBuilder();
-        if (isVetcActive(nowMs)) {
-            sb.append("VETC đang hoạt động");
-            if (vetcChannel.length() > 0) sb.append(" (").append(vetcChannel).append(")");
-            if (vetcSnap.speedLimit > 0) sb.append(" · ").append(vetcSnap.speedLimit).append(" km/h");
-            if (!vetcSnap.upcoming.isEmpty()) sb.append(" · ").append(vetcSnap.upcoming.size()).append(" biển sắp tới");
-        } else if (vetcEnabled) {
-            sb.append("VETC đang chờ (mở VETC → Cảnh báo tốc độ → Bắt đầu, rồi bấm Home)");
+        if (isExternalActive(nowMs)) {
+            sb.append(extSourceName).append(" đang hoạt động");
+            if (extChannel.length() > 0) sb.append(" (").append(extChannel).append(")");
+            if (extSnap.speedLimit > 0) sb.append(" · ").append(extSnap.speedLimit).append(" km/h");
+            if (!extSnap.upcoming.isEmpty()) sb.append(" · ").append(extSnap.upcoming.size()).append(" biển sắp tới");
+        } else if (externalMasterEnabled && (vetcAllowed || vietmapAllowed)) {
+            String activeList = (vietmapAllowed && vetcAllowed) ? "Vietmap / VETC"
+                    : (vietmapAllowed ? "Vietmap" : "VETC");
+            sb.append("Đang chờ tín hiệu từ ").append(activeList)
+              .append(" (mở app chạy nền / bong bóng nổi rồi bấm Home)");
         } else {
-            sb.append("VETC tắt");
+            sb.append("Nguồn app ngoài đang tắt");
         }
         if (fallback != null) {
             sb.append("\nDự phòng: ").append(fallback.statusText(nowMs));
