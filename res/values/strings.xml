@@ -3,5 +3,5 @@
     <string name="app_name">Vcar Launcher</string>
     <string name="media_service">Đọc bài nhạc đang phát</string>
     <string name="key_service">Vcar Launcher – phím vô lăng</string>
-    <string name="key_service_desc">Bắt phím vô lăng toàn cục để gán hành động điều khiển nhạc, trợ lý và dẫn đường. Không đọc nội dung màn hình ứng dụng khác.</string>
+    <string name="key_service_desc">Bắt phím vô lăng toàn cục và tuỳ chọn đọc biển báo tốc độ từ bong bóng nổi của riêng ứng dụng VETC (không đọc nội dung ứng dụng khác).</string>
 </resources>

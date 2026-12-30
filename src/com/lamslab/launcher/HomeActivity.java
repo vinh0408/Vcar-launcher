@@ -513,10 +513,14 @@ public class HomeActivity extends Activity {
         dismissTripAB();
         MediaListener.onChange = null;
         MediaListener.onEtcEvent = null;
+        MediaListener.onVetcRoad = null;
         closeFocusMode();
         releaseQuickMp3();
         if (KeyService.hook == steerGlobalHook) KeyService.hook = null;
+        KeyService.vetcHook = null;
+        KeyService.vetcReadEnabled = false;
         if (roadSource != null) { roadSource.setListener(null); roadSource.close(); roadSource = null; }
+        compositeRoad = null;
         stopLocation();
         car.save();
         if (tts != null) { tts.shutdown(); tts = null; }
@@ -4847,7 +4851,20 @@ public class HomeActivity extends Activity {
         box.addView(balTv);
         TextView infoTv = tv("Ngưỡng cảnh báo: " + EtcTracker.formatFull(thr)
                 + "\nTự động cập nhật khi có thông báo từ app VETC / ePass (không cần nhập mật khẩu).", 15, pal.muted, inter);
-        box.addView(infoTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 14));
+        box.addView(infoTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 12));
+
+        // Thẻ Cảnh báo tốc độ VETC (miễn phí, ưu tiên trước OSM)
+        boolean vetcLive = isVetcRoadActive();
+        TextView speedCardBtn = tv(vetcLive
+                        ? "⚡ Cảnh báo tốc độ VETC đang hoạt động · chạm để tuỳ chỉnh"
+                        : "⚡ Mở Cảnh báo tốc độ VETC (ưu tiên biển báo VETC trước OSM)",
+                16, vetcLive ? 0xFF22C55E : pal.text, interSemi);
+        speedCardBtn.setPadding(16, 14, 16, 14);
+        speedCardBtn.setBackground(round(vetcLive ? 0x2222C55E : pal.btn, 16, vetcLive ? 0xFF22C55E : 0));
+        speedCardBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openVetcSpeedAlert(); }
+        });
+        box.addView(speedCardBtn, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14));
 
         List<EtcTracker.Event> hist = EtcTracker.parseHistory(prefs.getString(EtcTracker.PREF_HISTORY, ""));
         if (!hist.isEmpty()) {
@@ -4881,7 +4898,7 @@ public class HomeActivity extends Activity {
     }
 
     private void pickEtcActionDialog() {
-        String[] opts = {"Nhập số dư hiện tại (VNĐ)", "Đổi nhà cung cấp (VETC / ePass)", "Đổi ngưỡng cảnh báo thấp"};
+        String[] opts = {"Nhập số dư hiện tại (VNĐ)", "Đổi nhà cung cấp (VETC / ePass)", "Đổi ngưỡng cảnh báo thấp", "Cài đặt Cảnh báo tốc độ VETC"};
         new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Tuỳ chỉnh VETC / ePass")
                 .setItems(opts, new DialogInterface.OnClickListener() {
@@ -4903,7 +4920,7 @@ public class HomeActivity extends Activity {
                             prefs.edit().putString(EtcTracker.PREF_PROVIDER, next).apply();
                             updateEtcChip();
                             Toast.makeText(HomeActivity.this, "Đã chuyển sang " + next, Toast.LENGTH_SHORT).show();
-                        } else {
+                        } else if (w == 2) {
                             prompt("Ngưỡng cảnh báo số dư thấp (VNĐ)", Long.toString(etcThreshold()), "Ví dụ: 200000", new TextCallback() {
                                 public void done(String v) {
                                     long val = EtcTracker.parseVnd(v);
@@ -4912,6 +4929,8 @@ public class HomeActivity extends Activity {
                                     updateEtcChip();
                                 }
                             });
+                        } else {
+                            showVetcSpeedDialog();
                         }
                     }
                 }).show();
@@ -4935,6 +4954,57 @@ public class HomeActivity extends Activity {
             }
         }
         Toast.makeText(this, "Chưa cài app VETC hoặc ePass trên máy", Toast.LENGTH_LONG).show();
+    }
+
+    /** Mở thẳng app VETC để kích hoạt tính năng Cảnh báo tốc độ miễn phí (chạy nổi + đồng bộ sang Vcar Launcher). */
+    private void openVetcSpeedAlert() {
+        AppEntry found = null;
+        for (String pk : EtcTracker.VETC_PKGS) {
+            AppEntry a = findApp(pk);
+            if (a != null) { found = a; break; }
+        }
+        if (found == null && allApps != null) {
+            for (AppEntry a : allApps) {
+                String low = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
+                if (low.contains("vetc")) { found = a; break; }
+            }
+        }
+        if (found == null) {
+            Toast.makeText(this, "Chưa cài app VETC trên máy. Hãy cài VETC bản mới nhất từ CH Play.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "Vào \"Cảnh báo tốc độ\" → bấm Bắt đầu, rồi bấm Home để VETC chạy nổi cùng Vcar Launcher", Toast.LENGTH_LONG).show();
+        launch(found);
+    }
+
+    /** Hộp thoại trạng thái & điều khiển nhanh nguồn biển báo VETC + OpenStreetMap. */
+    private void showVetcSpeedDialog() {
+        long now = SystemClock.elapsedRealtime();
+        String status = roadSource != null ? roadSource.statusText(now) : "Chưa khởi tạo nguồn đường";
+        boolean vetcOn = vetcSpeedEnabled();
+        boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
+        boolean ksOn = KeyService.enabled(this);
+        String msg = status
+                + "\n\n• Quyền Thông báo: " + (notifAccess() ? "Đã bật" : "Chưa bật")
+                + "\n• Đọc bong bóng nổi VETC (Trợ năng): " + (readWin ? (ksOn ? "Đang bật" : "Chưa bật Trợ năng") : "Đang tắt")
+                + "\n\nMẹo: Mở VETC → Cảnh báo tốc độ → Bắt đầu → bấm Home. Vcar Launcher sẽ tự ưu tiên biển báo VETC (hiện ● VETC) và rơi về OpenStreetMap khi tắt VETC.";
+        new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Nguồn biển báo: VETC + OSM")
+                .setMessage(msg)
+                .setPositiveButton("Mở VETC ngay", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { openVetcSpeedAlert(); }
+                })
+                .setNeutralButton(vetcOn ? "Chuyển Chỉ OSM" : "Bật ưu tiên VETC", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        int next = vetcOn ? CompositeRoadSource.MODE_OSM_ONLY : CompositeRoadSource.MODE_VETC_FIRST;
+                        prefs.edit().putInt(CompositeRoadSource.PREF_VETC_SPEED_MODE, next).apply();
+                        syncVetcRoadPrefs();
+                        updateSpeedUi();
+                        refreshSettings();
+                    }
+                })
+                .setNegativeButton("Đóng", null)
+                .show();
     }
 
     private void tickFatigue() {
@@ -7352,12 +7422,30 @@ public class HomeActivity extends Activity {
         } }).start();
     }
 
-    // ── Nguồn thông tin đoạn đường trung lập (mặc định OpenStreetMap qua RoadSource) ──
+    // ── Nguồn thông tin đoạn đường (ưu tiên VETC Cảnh báo tốc độ -> tự rơi về OpenStreetMap) ──
     private RoadSource roadSource;
+    private CompositeRoadSource compositeRoad;
+
+    private boolean vetcSpeedEnabled() {
+        return prefs.getInt(CompositeRoadSource.PREF_VETC_SPEED_MODE, CompositeRoadSource.MODE_VETC_FIRST)
+                == CompositeRoadSource.MODE_VETC_FIRST;
+    }
+
+    private boolean isVetcRoadActive() {
+        return compositeRoad != null && compositeRoad.isVetcActive(SystemClock.elapsedRealtime());
+    }
+
+    private void syncVetcRoadPrefs() {
+        boolean vetcOn = vetcSpeedEnabled();
+        if (compositeRoad != null) compositeRoad.setVetcEnabled(vetcOn);
+        KeyService.vetcReadEnabled = vetcOn && prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
+    }
 
     private void initRoadSource() {
         if (roadSource != null) return;
-        roadSource = new OsmRoadSource(prefs.getBoolean("road_osm", true));
+        OsmRoadSource osm = new OsmRoadSource(prefs.getBoolean("road_osm", true));
+        compositeRoad = new CompositeRoadSource(osm, vetcSpeedEnabled());
+        roadSource = compositeRoad;
         roadSource.setListener(new Runnable() {
             @Override public void run() {
                 handler.post(new Runnable() {
@@ -7367,6 +7455,28 @@ public class HomeActivity extends Activity {
                 });
             }
         });
+        MediaListener.onVetcRoad = new MediaListener.VetcRoadListener() {
+            @Override public void onVetcRoad(RoadSource.Snapshot snap, String channel) {
+                if (compositeRoad != null) {
+                    compositeRoad.pushVetcSnapshot(snap, channel, SystemClock.elapsedRealtime());
+                }
+            }
+            @Override public void onVetcRoadCleared() {
+                if (compositeRoad != null) compositeRoad.clearVetc();
+            }
+        };
+        KeyService.vetcHook = new KeyService.VetcWindowHook() {
+            @Override public void onVetcWindow(final RoadSource.Snapshot snap) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (compositeRoad != null && !isFinishing() && !isDestroyed()) {
+                            compositeRoad.pushVetcSnapshot(snap, "Bong bóng nổi", SystemClock.elapsedRealtime());
+                        }
+                    }
+                });
+            }
+        };
+        syncVetcRoadPrefs();
     }
 
     private void onRoadSourceUpdated() {
@@ -9086,6 +9196,7 @@ public class HomeActivity extends Activity {
 
     private void warnSound(int lim) {
         copilotAlertAt = SystemClock.elapsedRealtime();   // co-pilot im 10 s sau cảnh báo
+        if (isVetcRoadActive() && prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true)) return;
         if (prefs.getBoolean("speed_voice", true)) speak(Phrases.overSpeed(phraseRnd, callName(), lim));
         else beep();
     }
@@ -9588,6 +9699,9 @@ public class HomeActivity extends Activity {
         sourceChip.setPadding(12, 4, 12, 4);
         sourceChip.setBackground(round(pal.btn, 12, 0));
         sourceChip.setVisibility(View.GONE);
+        sourceChip.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showVetcSpeedDialog(); }
+        });
         FrameLayout.LayoutParams sclp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.RIGHT);
         sclp.bottomMargin = 10; sclp.rightMargin = 16;   // dưới biển
         fuelChip = tv("", 14, pal.text, interSemi);   // 2.1.79 / 2.3.2 (T02): chip mức xăng 2 dòng, không cắt số
@@ -13691,7 +13805,50 @@ public class HomeActivity extends Activity {
                 prefs.getBoolean("speed_voice", true), new Runnable() {
                     public void run() { prefs.edit().putBoolean("speed_voice", !prefs.getBoolean("speed_voice", true)).apply(); refreshSettings(); }
                 });
-        toggleRow(s, R.drawable.ic_map, 0xFF22C55E, "Thông tin đường (OpenStreetMap)", "Lấy giới hạn tốc độ, tên đường và điểm cảnh báo từ OpenStreetMap (có lưu đệm và giãn cách)",
+        segRow(s, R.drawable.ic_camera, 0xFF22C55E, "Nguồn biển báo & tốc độ", CompositeRoadSource.MODE_LABELS,
+                vetcSpeedEnabled() ? CompositeRoadSource.MODE_VETC_FIRST : CompositeRoadSource.MODE_OSM_ONLY, new SegCallback() {
+            public void picked(int i) {
+                prefs.edit().putInt(CompositeRoadSource.PREF_VETC_SPEED_MODE, i).apply();
+                syncVetcRoadPrefs();
+                updateSpeedUi();
+                refreshSettings();
+            }
+        });
+        if (vetcSpeedEnabled()) {
+            boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
+            boolean ksReady = KeyService.enabled(this);
+            toggleRow(s, R.drawable.ic_camera, ksReady && readWin ? 0xFF22C55E : 0xFFF5A524,
+                    "Đọc bong bóng nổi VETC (Trợ năng)",
+                    readWin
+                            ? (ksReady ? "Đang bật · chỉ đọc riêng cửa sổ VETC để lấy biển báo tốc độ" : "Chưa bật Trợ năng · chạm để mở cài đặt Trợ năng")
+                            : "Đang tắt · chỉ đọc thông báo chạy nền của VETC",
+                    readWin && ksReady, new Runnable() {
+                public void run() {
+                    if (!KeyService.enabled(HomeActivity.this)) {
+                        openA11ySettings();
+                        return;
+                    }
+                    prefs.edit().putBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW,
+                            !prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true)).apply();
+                    syncVetcRoadPrefs();
+                    refreshSettings();
+                }
+            });
+            toggleRow(s, R.drawable.ic_music, 0xFF28E1D4,
+                    "Tự tắt giọng báo tốc độ khi VETC đang chạy",
+                    "Tránh Vcar Launcher và VETC nói đè lên nhau khi vượt giới hạn",
+                    prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true), new Runnable() {
+                public void run() {
+                    prefs.edit().putBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE,
+                            !prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true)).apply();
+                    refreshSettings();
+                }
+            });
+            row(s, R.drawable.ic_play, 0xFF22C55E, "Mở Cảnh báo tốc độ VETC",
+                    isVetcRoadActive() ? "Đang nhận dữ liệu từ VETC · chạm để mở app VETC" : "Mở VETC → Cảnh báo tốc độ → Bắt đầu, rồi bấm Home",
+                    new Runnable() { public void run() { closePanel(); openVetcSpeedAlert(); } });
+        }
+        toggleRow(s, R.drawable.ic_map, 0xFF22C55E, "Thông tin đường (OpenStreetMap)", "Lấy giới hạn tốc độ, tên đường và điểm cảnh báo từ OpenStreetMap (dự phòng khi tắt VETC)",
                 prefs.getBoolean("road_osm", true), new Runnable() {
                     public void run() {
                         boolean on = !prefs.getBoolean("road_osm", true);
@@ -22938,6 +23095,8 @@ public class HomeActivity extends Activity {
                     closeAi(); showAppPairsDialog(); return vm.reply;
                 case VoiceRouter.ACT_ETC_STATUS:
                     closeAi(); showEtcDialog(); return vm.reply;
+                case VoiceRouter.ACT_VETC_SPEED:
+                    closeAi(); openVetcSpeedAlert(); return vm.reply;
                 case VoiceRouter.ACT_SWAP_DRIVER:
                     closeAi(); resetFatigueDriver(); return vm.reply;
                 case VoiceRouter.ACT_FIND_REST:

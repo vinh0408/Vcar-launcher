@@ -1,0 +1,119 @@
+package com.lamslab.launcher;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** Unit test cho VetcRoadParser và CompositeRoadSource (nguồn tốc độ & biển báo ưu tiên VETC -> OSM). */
+public class VetcRoadTest {
+    private static int pass, fail;
+
+    private static void ok(boolean cond, String name) {
+        if (cond) pass++;
+        else { fail++; System.err.println("FAIL: " + name); }
+    }
+
+    /** RoadSource giả lập cho OSM fallback. */
+    private static final class StubRoadSource implements RoadSource {
+        boolean enabled = true;
+        boolean active = true;
+        Snapshot snap = new Snapshot(50, "Đường Láng",
+                Collections.singletonList(new RoadAlerts.Alert(RoadAlerts.RAILWAY, 400, 0)),
+                null, false, false, 1000L);
+        Runnable listener;
+
+        @Override public String name() { return "OSM"; }
+        @Override public boolean isEnabled() { return enabled; }
+        @Override public void setEnabled(boolean e) { enabled = e; }
+        @Override public boolean isActive(long nowMs) { return enabled && active; }
+        @Override public Snapshot current() { return snap; }
+        @Override public void onLocation(double lat, double lon, float bearing, float speedKmh, long nowMs) { }
+        @Override public void setListener(Runnable onChange) { listener = onChange; }
+        @Override public String statusText(long nowMs) { return "OSM OK"; }
+        @Override public void close() { }
+    }
+
+    public static void main(String[] args) {
+        // 1. Nhận diện package VETC
+        ok(VetcRoadParser.isVetcPackage("com.vetc.customer"), "nhận diện com.vetc.customer");
+        ok(VetcRoadParser.isVetcPackage("vn.vetc.app"), "nhận diện vn.vetc.app");
+        ok(!VetcRoadParser.isVetcPackage("com.google.android.apps.maps"), "không nhận nhầm Google Maps");
+
+        // 2. Bỏ qua thông báo trừ tiền / số dư ETC (không nhầm sang biển tốc độ)
+        RoadSource.Snapshot moneySnap = VetcRoadParser.parseNotification(
+                "com.vetc.customer", "VETC thông báo", "Quý khách vừa trừ 50.000đ tại trạm Pháp Vân. Số dư còn 250.000đ", "", 1000L);
+        ok(moneySnap == null, "bỏ qua thông báo giao dịch tiền VETC");
+
+        // 3. Đọc thông báo cảnh báo tốc độ + camera + khu dân cư từ VETC
+        RoadSource.Snapshot n1 = VetcRoadParser.parseNotification(
+                "com.vetc.customer", "Cảnh báo tốc độ VETC",
+                "Giới hạn 80 km/h · Phía trước có camera phạt nguội 300m · Khu đông dân cư", "", 2000L);
+        ok(n1 != null && n1.speedLimit == 80, "đọc đúng giới hạn 80 km/h từ thông báo");
+        ok(n1 != null && n1.resIn, "nhận diện khu đông dân cư");
+        ok(n1 != null && n1.upcoming.size() >= 2, "trích xuất camera + khu dân cư từ thông báo");
+        boolean hasCam = false;
+        if (n1 != null) for (RoadAlerts.Alert a : n1.upcoming) if (a.type == RoadAlerts.CAM_PENALTY && a.dist == 300) hasCam = true;
+        ok(hasCam, "nhận đúng camera phạt nguội cách 300m");
+
+        // 4. Đọc giao diện màn hình Cảnh báo tốc độ VETC (đúng theo ảnh thực tế của VETC)
+        List<String> vetcScreenTokens = Arrays.asList(
+                "Cảnh báo tốc độ",
+                "Giới hạn", "80",
+                "Tốc độ hiện tại", "89", "km/h",
+                "Bạn đang vượt quá tốc độ. Vui lòng giảm tốc độ, tốc độ tối đa 80km/h",
+                "100", "100m",
+                "60", "150m",
+                "Cấm vượt", "200m",
+                "Trạm thu phí", "1,4km"
+        );
+        RoadSource.Snapshot w1 = VetcRoadParser.parseWindowTokens(vetcScreenTokens, 3000L);
+        ok(w1 != null && w1.speedLimit == 80, "đọc đúng giới hạn 80 (không nhầm tốc độ hiện tại 89)");
+        ok(w1 != null && w1.noPass, "nhận diện đoạn cấm vượt");
+        ok(w1 != null && w1.upcoming.size() == 4, "trích xuất đủ 4 biển phía trước (100@100m, 60@150m, cấm vượt@200m, trạm thu phí@1400m)");
+        boolean has100 = false, has60 = false, hasToll = false;
+        if (w1 != null) {
+            for (RoadAlerts.Alert a : w1.upcoming) {
+                if (a.type == RoadAlerts.SPEED && a.limit == 100 && a.dist == 100) has100 = true;
+                if (a.type == RoadAlerts.SPEED && a.limit == 60 && a.dist == 150) has60 = true;
+                if (a.type == RoadAlerts.TOLL && a.dist == 1400) hasToll = true;
+            }
+        }
+        ok(has100 && has60 && hasToll, "đúng loại biển và khoảng cách (100m, 150m, 1,4km)");
+
+        // 5. Đọc bong bóng nổi thu gọn của VETC (chỉ 2-3 token)
+        RoadSource.Snapshot bubble = VetcRoadParser.parseWindowTokens(Arrays.asList("60", "km/h"), 4000L);
+        ok(bubble != null && bubble.speedLimit == 60, "đọc đúng bong bóng nổi thu gọn 60 km/h");
+
+        // 6. Không nhận nhầm màn hình ví VETC (số dư / nạp tiền)
+        RoadSource.Snapshot wallet = VetcRoadParser.parseWindowTokens(Arrays.asList("Ví VETC", "Số dư", "500.000 đ", "Nạp tiền"), 4500L);
+        ok(wallet == null, "không đọc nhầm màn hình ví VETC");
+
+        // 7. CompositeRoadSource: ưu tiên VETC + giữ tên đường OSM + hết hạn tự rơi về OSM
+        StubRoadSource osm = new StubRoadSource();
+        CompositeRoadSource comp = new CompositeRoadSource(osm, true);
+        ok("OSM".equals(comp.name()), "khi VETC chưa có dữ liệu trả về tên OSM");
+        ok(comp.current().speedLimit == 50 && "Đường Láng".equals(comp.current().roadName), "fallback dùng dữ liệu OSM");
+
+        comp.pushVetcSnapshot(w1, "Bong bóng nổi", 10000L);
+        ok(comp.isVetcActive(15000L), "VETC đang tươi trong vòng 30 giây");
+        ok("VETC".equals(comp.name()), "đổi nhãn nguồn sang VETC khi VETC đang hoạt động");
+        RoadSource.Snapshot merged = comp.currentAt(15000L);
+        ok(merged.speedLimit == 80, "ưu tiên tốc độ giới hạn 80 của VETC thay cho 50 của OSM");
+        ok("Đường Láng".equals(merged.roadName), "vẫn giữ tên đường từ OSM khi VETC không có tên đường");
+        ok(merged.upcoming.size() == 4, "dùng danh sách biển sắp tới từ VETC");
+
+        // Quá 30 giây -> hết hạn VETC, tự rơi về OSM
+        ok(!comp.isVetcActive(45000L), "sau 30 giây không cập nhật thì VETC hết hạn");
+        comp.onLocation(21.0, 105.8, 0f, 40f, 45000L);
+        ok("OSM".equals(comp.name()), "sau khi VETC hết hạn tự quay lại nhãn OSM");
+        ok(comp.currentAt(45000L).speedLimit == 50, "sau khi VETC hết hạn tự dùng lại tốc độ OSM");
+
+        // Tắt chế độ VETC
+        comp.pushVetcSnapshot(w1, "Thông báo", 50000L);
+        comp.setVetcEnabled(false);
+        ok(!comp.isVetcActive(51000L) && "OSM".equals(comp.name()), "tắt VETC trả ngay về OSM");
+
+        System.out.println("VetcRoadTest: " + pass + " pass, " + fail + " fail");
+        if (fail > 0) System.exit(1);
+    }
+}

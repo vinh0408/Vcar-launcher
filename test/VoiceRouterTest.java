@@ -74,6 +74,9 @@ public class VoiceRouterTest {
         m = VoiceRouter.route("Mở nhạc thiếu nhi cho bé");
         check(m != null && m.action == VoiceRouter.ACT_QUICK_PLAY && "kids".equals(m.arg), "quick playlist kids");
 
+        m = VoiceRouter.route("Bật cảnh báo tốc độ VETC");
+        check(m != null && m.action == VoiceRouter.ACT_VETC_SPEED, "vetc speed alert");
+
         // Open-ended question should return null to fall through to Gemini
         check(VoiceRouter.route("Thời tiết Đà Lạt cuối tuần này thế nào?") == null, "open question falls through");
 

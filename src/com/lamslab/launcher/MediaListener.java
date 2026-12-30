@@ -54,6 +54,14 @@ public class MediaListener extends NotificationListenerService {
     static EtcListener onEtcEvent;
     static EtcTracker.Event lastEtc;
 
+    /** Sự kiện tốc độ giới hạn / biển báo giao thông đọc từ thông báo chạy nền VETC. */
+    interface VetcRoadListener {
+        void onVetcRoad(RoadSource.Snapshot snap, String channel);
+        void onVetcRoadCleared();
+    }
+    static VetcRoadListener onVetcRoad;
+    static volatile String activeVetcRoadNotifKey;
+
     private static final String[] NAV_APPS = {
             "com.google.android.apps.maps", "com.waze", "vn.vietmap.live", "com.navitel", "com.here.app.maps"};
 
@@ -127,6 +135,26 @@ public class MediaListener extends NotificationListenerService {
             return;
         }
 
+        // Đọc thông báo Cảnh báo tốc độ / biển báo từ VETC (kể cả thông báo chạy nền isOngoing)
+        if (VetcRoadParser.isVetcPackage(pkg)) {
+            String vTitle = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+            String vText = str(ex.getCharSequence(Notification.EXTRA_TEXT));
+            String vBig = str(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
+            String vSub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+            String body = vBig.length() > vText.length() ? vBig : vText;
+            final RoadSource.Snapshot vSnap = VetcRoadParser.parseNotification(
+                    pkg, vTitle, body, vSub, android.os.SystemClock.elapsedRealtime());
+            if (vSnap != null) {
+                activeVetcRoadNotifKey = sbn.getKey();
+                main.post(new Runnable() {
+                    public void run() {
+                        VetcRoadListener l = onVetcRoad;
+                        if (l != null) l.onVetcRoad(vSnap, "Thông báo");
+                    }
+                });
+            }
+        }
+
         if (sbn.isOngoing() || isSystemNoise(pkg) || getPackageName().equals(pkg)) return;
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
@@ -169,6 +197,11 @@ public class MediaListener extends NotificationListenerService {
         final String key = sbn.getKey();
         main.post(new Runnable() {
             public void run() {
+                if (key.equals(activeVetcRoadNotifKey)) {
+                    activeVetcRoadNotifKey = null;
+                    VetcRoadListener l = onVetcRoad;
+                    if (l != null) l.onVetcRoadCleared();
+                }
                 if (current != null && current.key.equals(key)) {
                     current = null;
                     if (onChange != null) onChange.run();
