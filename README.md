@@ -21,7 +21,7 @@ Launcher Android cho màn hình / Android box trên ô tô — tự động co g
 - **Trung tâm điều khiển nhanh**: bật/tắt Wi-Fi, Bluetooth, 4G/5G, Điểm phát sóng, thanh trượt âm lượng Nhạc, Giọng nói/Thông báo, Độ sáng màn hình, thanh nút nhanh **Tập trung ban đêm / Sổ địa điểm / Phát nhanh** và xem/mở/xoá thông báo gần nhất ngay trên màn chính
 - **19 phong cách giao diện ngày/đêm + 6 màu nhấn**: 8 tông sáng + 11 tông tối (Đêm xanh, Đen tuyền AMOLED, Đại dương, Cực quang, Hoàng gia, Ruby đỏ…), kèm **Chế độ Compact** (gọn hơn cho màn nhỏ) và **Kiểu phẳng** (góc vuông gọn gàng); tự đổi sáng/tối theo giờ, mặt trời hoặc đèn xe thật (CAN/OBD)
 - **Thẻ chỉ đường mini nổi (Turn-by-Turn Overlay)**: tự hiện hướng rẽ và khoảng cách ở góc trên khi Google Maps / Waze / Vietmap đang dẫn đường mà bạn chuyển sang app khác
-- **Hỗ trợ máy chưa Root (Bản đồ 3D nội bộ, Freeform & ADB nội bộ `adb tcpip 5555`)**: Bản đồ 3D MapLibre GL chạy trực tiếp ngay trong launcher hoàn toàn không cần Root/ADB; nếu muốn nhúng app ngoài (YouTube, Waze, Vietmap) không viền trên Carlinkit Tbox Ultra 2, bật **ADB nội bộ** trong **Thiết bị & đặc quyền (Root / ADB)**
+- **Hỗ trợ máy chưa Root — Bản AOSP-PiP Hệ thống (nhúng sống Waze Mod / Vietmap / Google Maps không cần Root/ADB)**: phát hành song song biến thể **`VcarLauncher-v*-AOSP-PiP-release.apk`** ký bằng chữ ký công khai AOSP `platform` (`sharedUserId="android.uid.system"`), chạy động cơ nhúng hệ thống trực tiếp trong tiến trình (`SystemTaskEngine`) cho các Android Box dùng AOSP platform key (như **Carlinkit Tbox Ultra 2**, FYT, TS10…) — nhúng sống **Waze Mod / Vietmap Live / Google Maps / YouTube** ngay cột phải màn chính với độ trễ ~0 ms, **giữ nguyên tuyến đường vạch xanh khi bấm Home về màn chính** mà hoàn toàn không cần Root, ADB hay Freeform. Bản chuẩn vẫn dùng Bản đồ 3D tích hợp sẵn + hỗ trợ ADB nội bộ (`adb tcpip 5555`) / Root, và OTA tự động khớp đúng chữ ký từng biến thể
 - **Chế độ hiệu năng thích ứng theo RAM**: tự nhận diện cấu hình thiết bị (`Tự động / Đầy đủ / Nhẹ`) để chạy mượt trên cả đầu màn hình RAM thấp lẫn Android box cấu hình cao
 - **Trợ lý giọng nói tiếng Việt tức thì & AI Gemini**: ra lệnh nhanh 0 ms không cần API key (tăng/giảm/tắt tiếng, mở Radio/VOV, mở kênh VTV, mở Cảnh báo tốc độ VETC, kiểm tra VETC/ePass, đổi tài xế, tìm trạm dừng nghỉ/cây xăng, bật chế độ Tập trung, dẫn đường tới 7 địa điểm quen thuộc, phát nhạc thiếu nhi/Lofi/Bolero, bật Chế độ Lái, mở Camera/OBD/Trung tâm điều khiển, đổi giao diện Sáng/Tối, mở ứng dụng); nhập thêm key Gemini nếu muốn hỏi đáp AI mở rộng
 - **Vợ Ngồi Cạnh**: hơn 150 kịch bản nhắc lái xe bằng giọng nói, chạy xong có chấm điểm, chỉnh được nói ít hay nói nhiều
@@ -30,7 +30,7 @@ Launcher Android cho màn hình / Android box trên ô tô — tự động co g
 - **Lịch âm & Ngày lễ**: ngày âm hiện ngay trang chủ, lịch tháng đầy đủ, tự đổi giao diện kèm lời chúc dịp lễ (Tết, Giỗ Tổ, Quốc khánh, Trung thu, Giáng sinh, 8/3, 20/10, 1/6…) và ngày kỷ niệm riêng trong `assets/family_days.json`
 - **Đài radio trực tuyến**: VOV Giao thông và các kênh VOV khác
 - **Game cho bé** ngồi sau (tự khoá khi xe chạy) & **Chào theo người lái**
-- **Tự cập nhật 1 chạm (GitHub OTA)**: vào **Cài đặt → Hệ thống → Kiểm tra cập nhật** để kiểm tra bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt trực tiếp trong app (ký bằng keystore cố định nên cài đè trực tiếp không cần gỡ bản cũ)
+- **Tự cập nhật 1 chạm (GitHub OTA)**: vào **Cài đặt → Hệ thống → Kiểm tra cập nhật** để kiểm tra bản mới từ GitHub Releases, kiểm chứng SHA-256 và cài đặt trực tiếp trong app (tự khớp đúng chữ ký cho cả bản Chuẩn và bản AOSP-PiP để cài đè không cần gỡ bản cũ)
 
 ## Tự động thích ứng theo màn hình
 
@@ -62,7 +62,7 @@ Launcher Android cho màn hình / Android box trên ô tô — tự động co g
 ![Cài đặt Vợ Ngồi Cạnh](docs/images/copilot.png)
 
 ## Cần chuẩn bị
-- Android box (tối ưu cho **Carlinkit Tbox Ultra 2**, Tbox Ambient hoặc đầu màn hình Android 8.0+). Có thể dùng chia màn hình app thật qua **Root** hoặc **ADB nội bộ (`adb tcpip 5555`)** không cần root
+- Android box (tối ưu cho **Carlinkit Tbox Ultra 2**, Tbox Ambient hoặc đầu màn hình Android 8.0+). Dùng bản **`AOSP-PiP`** để nhúng trực tiếp Waze Mod / Vietmap / Google Maps không cần Root/ADB, hoặc dùng chia màn hình qua **Root** / **ADB nội bộ (`adb tcpip 5555`)**
 - Cục OBD Bluetooth loại tự ngủ tự thức (tuỳ chọn để đọc thông số xe & Vợ Ngồi Cạnh đầy đủ)
 
 Có thêm thì tốt: dây chia OBD đủ 16 chân, cam hành trình 70mai.
@@ -72,16 +72,19 @@ Có thêm thì tốt: dây chia OBD đủ 16 chân, cam hành trình 70mai.
 ## Tải APK hoặc tự Build
 
 ### Tải bản phát hành sẵn
-Tải file `VcarLauncher-v*-release.apk` mới nhất tại trang [GitHub Releases](https://github.com/vinh0408/Vcar-launcher/releases/latest), mở trực tiếp trên Android box để cài đặt.
+Tải APK mới nhất tại trang [GitHub Releases](https://github.com/vinh0408/Vcar-launcher/releases/latest) (mỗi bản phát hành gồm 2 file):
+- **`VcarLauncher-v*-AOSP-PiP-release.apk`**: bản hệ thống ký AOSP `platform` chuyên cho **Android Box (Carlinkit Tbox Ultra 2, FYT, TS10…)** — nhúng sống Waze Mod / Vietmap / Google Maps ngay cột phải không cần Root/ADB *(gỡ bản thường trước khi cài lần đầu)*.
+- **`VcarLauncher-v*-release.apk`**: bản chuẩn cho mọi máy Android, chạy Bản đồ 3D nội bộ.
 
 ### Tự build từ mã nguồn
 Cần JDK (Java 8+) và Android SDK, không cần Gradle:
 
 ```bash
 export ANDROID_HOME=/duong-dan/android-sdk
-./build.sh            # bản mặc định -> VcarLauncher.apk
-./build.sh --release  # bản tối ưu d8 --release -> VcarLauncher-release.apk
-adb install -r VcarLauncher-release.apk
+./build.sh                       # bản mặc định -> VcarLauncher.apk
+./build.sh --release             # bản tối ưu d8 --release -> VcarLauncher-release.apk
+./build.sh --release --aosp-pip  # bản hệ thống AOSP-PiP -> VcarLauncher-AOSP-PiP-release.apk
+adb install -r VcarLauncher-AOSP-PiP-release.apk
 ```
 
 Repo có sẵn GitHub Actions workflow `.github/workflows/release-apk.yml` để tự động chạy unit test, kiểm tra rò rỉ dữ liệu và phát hành APK khi đẩy tag `v*` hoặc chạy thủ công trong tab **Actions**.

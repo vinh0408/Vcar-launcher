@@ -75,7 +75,8 @@ final class CloudClient {
     }
 
     static Update checkUpdate(int vc) {
-        GitHubUpdate.Info gh = GitHubUpdate.checkLatest(vc, currentVersionName);
+        boolean wantAosp = android.os.Process.myUid() == android.os.Process.SYSTEM_UID;
+        GitHubUpdate.Info gh = GitHubUpdate.checkLatest(vc, currentVersionName, wantAosp);
         Update u = new Update();
         u.error = gh.error;
         u.available = gh.available;
@@ -99,7 +100,8 @@ final class CloudClient {
         String url = lastDownloadUrl;
         String sha = lastSha256;
         if (url == null || url.length() == 0) {
-            GitHubUpdate.Info gh = GitHubUpdate.checkLatest(0, currentVersionName);
+            boolean wantAosp = android.os.Process.myUid() == android.os.Process.SYSTEM_UID;
+            GitHubUpdate.Info gh = GitHubUpdate.checkLatest(0, currentVersionName, wantAosp);
             if (gh.error != null) return gh.error;
             url = gh.downloadUrl;
             sha = gh.sha256;

@@ -288,14 +288,18 @@ public final class TaskServer {
         if (injMethod != null) return;
         Method sd = InputEvent.class.getMethod("setDisplayId", int.class);
         Object target = null;
-        try {
-            Class<?> im = Class.forName("android.hardware.input.InputManager");
-            target = im.getMethod("getInstance").invoke(null);
-        } catch (Throwable ignored) { }
         Method m = null;
-        if (target != null) {
-            try { m = target.getClass().getMethod("injectInputEvent", InputEvent.class, int.class); }
-            catch (Throwable ignored) { target = null; }
+        try {
+            Class<?> img = Class.forName("android.hardware.input.InputManagerGlobal");
+            target = img.getMethod("getInstance").invoke(null);
+            if (target != null) m = target.getClass().getMethod("injectInputEvent", InputEvent.class, int.class);
+        } catch (Throwable ignored) { target = null; m = null; }
+        if (target == null) {
+            try {
+                Class<?> im = Class.forName("android.hardware.input.InputManager");
+                target = im.getMethod("getInstance").invoke(null);
+                if (target != null) m = target.getClass().getMethod("injectInputEvent", InputEvent.class, int.class);
+            } catch (Throwable ignored) { target = null; m = null; }
         }
         if (target == null) {   // dự phòng: gọi thẳng dịch vụ "input" qua binder
             Class<?> sm = Class.forName("android.os.ServiceManager");

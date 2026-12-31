@@ -44,12 +44,21 @@ public final class GitHubUpdate {
 
     private GitHubUpdate() { }
 
-    /** Kiểm tra bản mới nhất từ GitHub Releases API. */
+    /** Kiểm tra bản mới nhất từ GitHub Releases API (bản thường). */
     public static Info checkLatest(int currentVc, String currentVersionName) {
-        return checkUrl(DEFAULT_LATEST_URL, currentVc, currentVersionName);
+        return checkUrl(DEFAULT_LATEST_URL, currentVc, currentVersionName, false);
+    }
+
+    /** Kiểm tra bản mới nhất từ GitHub Releases API, tự khớp đúng biến thể thường hoặc AOSP-PiP. */
+    public static Info checkLatest(int currentVc, String currentVersionName, boolean wantAospPip) {
+        return checkUrl(DEFAULT_LATEST_URL, currentVc, currentVersionName, wantAospPip);
     }
 
     public static Info checkUrl(String apiUrl, int currentVc, String currentVersionName) {
+        return checkUrl(apiUrl, currentVc, currentVersionName, false);
+    }
+
+    public static Info checkUrl(String apiUrl, int currentVc, String currentVersionName, boolean wantAospPip) {
         Info out = new Info();
         HttpURLConnection conn = null;
         try {
@@ -64,7 +73,7 @@ public final class GitHubUpdate {
                 return out;
             }
             String body = readUtf8(conn.getInputStream(), 512 * 1024);
-            return parseReleaseJson(body, currentVc, currentVersionName);
+            return parseReleaseJson(body, currentVc, currentVersionName, wantAospPip);
         } catch (Throwable t) {
             out.error = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
             return out;
@@ -74,8 +83,12 @@ public final class GitHubUpdate {
     }
 
     /** Phân tích JSON của GitHub Release (thuần Java để chạy unit test không cần mạng/Android). */
-    @SuppressWarnings("unchecked")
     public static Info parseReleaseJson(String json, int currentVc, String currentVersionName) {
+        return parseReleaseJson(json, currentVc, currentVersionName, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Info parseReleaseJson(String json, int currentVc, String currentVersionName, boolean wantAospPip) {
         Info info = new Info();
         if (json == null || json.trim().length() == 0) {
             info.error = "Phản hồi rỗng";
@@ -109,14 +122,17 @@ public final class GitHubUpdate {
         Object assetsObj = root.get("assets");
         if (assetsObj instanceof List) {
             List<Object> assets = (List<Object>) assetsObj;
-            for (int pass = 0; pass < 2 && apkUrl.length() == 0; pass++) {
+            for (int pass = 0; pass < 3 && apkUrl.length() == 0; pass++) {
                 for (Object ao : assets) {
                     if (!(ao instanceof Map)) continue;
                     Map<String, Object> a = (Map<String, Object>) ao;
                     String name = str(a.get("name"));
                     String low = name.toLowerCase(Locale.ROOT);
                     if (!low.endsWith(".apk")) continue;
-                    if (pass == 0 && !low.startsWith("vcarlauncher")) continue;
+                    boolean isAosp = low.contains("aosp-pip") || low.contains("aosp_pip");
+                    if (pass == 0 && (!low.startsWith("vcarlauncher") || isAosp != wantAospPip)) continue;
+                    if (pass == 1 && isAosp != wantAospPip) continue;
+                    if (pass == 2 && wantAospPip) continue;   // bản AOSP-PiP không rơi về bản thường sai chữ ký
                     String dl = str(a.get("browser_download_url"));
                     if (!dl.startsWith("https://")) continue;
                     apkUrl = dl;

@@ -63,6 +63,7 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
     private final SurfaceView sv;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Listener listener;
+    private final boolean sysDirect;
     private StartedListener startedListener;
     private final AtomicInteger pending = new AtomicInteger();
     private final ExecutorService io = Executors.newSingleThreadExecutor(new ThreadFactory() {
@@ -90,9 +91,15 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
     private static final Object SERVER_LOCK = new Object();
     private static Process suProc;
 
+    /** Kiểm tra APK đang chạy ở chế độ Hệ thống AOSP-PiP (uid 1000 / chữ ký platform) hay không. */
+    public static boolean isSystemPrivileged(Context c) {
+        return SystemTaskEngine.isSystemPrivileged(c);
+    }
+
     public TaskViewHost(Context c, Listener l) {
         super(c);
         listener = l;
+        sysDirect = SystemTaskEngine.isSystemPrivileged(c);
         // Màn ảo mật độ thấp hơn → chữ/nút/biển rẽ của app nhỏ lại, thấy nhiều bản đồ hơn
         int pct = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getInt("taskview_dpi_pct", 70);
         if (pct < 50 || pct > 110) pct = 70;
@@ -102,6 +109,18 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         sv = new SurfaceView(c);
         sv.getHolder().addCallback(this);
         addView(sv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private VirtualDisplay createVd(DisplayManager dm, String name, int w, int h, int density, Surface surf) {
+        if (sysDirect) {
+            try {
+                VirtualDisplay v = dm.createVirtualDisplay(name, w, h, density, surf, SystemTaskEngine.VD_FLAGS_SYSTEM);
+                if (v != null) return v;
+            } catch (Throwable e) {
+                Log.w(TAG, "VD_FLAGS_SYSTEM không hỗ trợ, rơi về VD_FLAGS thường: " + e);
+            }
+        }
+        return dm.createVirtualDisplay(name, w, h, density, surf, VD_FLAGS);
     }
 
     /** Trả phần trăm DPI hiện tại của ô nhúng (50..110). */
@@ -154,7 +173,7 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
             r = createSink();
             if (r == null) throw new IllegalStateException("không tạo được ImageReader");
             DisplayManager dm = (DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
-            vd = dm.createVirtualDisplay("lams-taskview-hid", dispW, dispH, dpi, r.getSurface(), VD_FLAGS);
+            vd = createVd(dm, "lams-taskview-hid", dispW, dispH, dpi, r.getSurface());
             if (vd == null || vd.getDisplay() == null) throw new IllegalStateException("không tạo được màn ảo");
             displayId = vd.getDisplay().getDisplayId();
             sink = r;
@@ -220,6 +239,11 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         if (!p.equals(pkg)) io.execute(new Runnable() { public void run() { closeTasks(d); } });
         pkg = p;
         io.execute(new Runnable() { public void run() {
+            if (sysDirect) {
+                String err = SystemTaskEngine.viewUriOnDisplay(getContext(), p, uri, d);
+                if (err != null) failView(err);
+                return;
+            }
             if (!ensureConn()) return;
             replies.clear();
             if (!sendLine(TaskProto.encView(d, p, uri))) { failView("gửi"); return; }
@@ -240,6 +264,10 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
     public void ytFull(final boolean on) {
         final int d = displayId;
         if (d <= 0) return;
+        if (sysDirect) {
+            if (!on) key(TaskProto.KEY_BACK);
+            return;
+        }
         io.execute(new Runnable() { public void run() {
             if (!ensureConn()) return;
             replies.clear();
@@ -254,6 +282,10 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         final int d = displayId;
         if (d <= 0) return;
         io.execute(new Runnable() { public void run() {
+            if (sysDirect) {
+                SystemTaskEngine.injectKey(d, code);
+                return;
+            }
             if (!ensureConn()) return;
             sendLine(TaskProto.encKey(d, code));
         } });
@@ -286,7 +318,12 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
 
     /** Chạy trên luồng io: xoá mọi task trên màn ảo d (chờ tối đa 6 s). */
     private void closeTasks(int d) {
-        if (d <= 0 || !ensureConn()) return;
+        if (d <= 0) return;
+        if (sysDirect) {
+            SystemTaskEngine.closeTasksOnDisplay(d);
+            return;
+        }
+        if (!ensureConn()) return;
         replies.clear();
         if (!sendLine(TaskProto.encClose(d))) return;
         String r = waitReply(6000);
@@ -345,7 +382,7 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         final String p = pendingPkg;
         try {
             DisplayManager dm = (DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
-            vd = dm.createVirtualDisplay("lams-taskview", dispW, dispH, dpi, surface, VD_FLAGS);
+            vd = createVd(dm, "lams-taskview", dispW, dispH, dpi, surface);
             if (vd == null || vd.getDisplay() == null) throw new IllegalStateException("không tạo được màn ảo");
             displayId = vd.getDisplay().getDisplayId();
         } catch (Throwable e) {
@@ -362,6 +399,25 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
 
     private void startAsync(final String p, final int d) {
         io.execute(new Runnable() { public void run() {
+            if (sysDirect) {
+                String err = SystemTaskEngine.startPackageOnDisplay(getContext(), p, d);
+                if (err != null) {
+                    if (pendingUri != null) { pendingUri = null; failView("start"); }
+                    postFallback(p, err);
+                    return;
+                }
+                final StartedListener sl = startedListener;
+                if (sl != null) ui.post(new Runnable() { public void run() {
+                    if (vd != null && p.equals(pkg)) sl.onStarted(p);
+                } });
+                String u = pendingUri;
+                pendingUri = null;
+                if (u != null) {
+                    String verr = SystemTaskEngine.viewUriOnDisplay(getContext(), p, u, d);
+                    if (verr != null) failView(verr);
+                }
+                return;
+            }
             if (!ensureConn()) { postFallback(p, "không có quyền root / TaskServer không lên"); return; }
             replies.clear();
             if (!sendLine(TaskProto.encStart(d, p))) { postFallback(p, "mất kết nối TaskServer"); return; }
@@ -449,21 +505,33 @@ public class TaskViewHost extends FrameLayout implements SurfaceHolder.Callback 
         if (d <= 0 || vd == null || dispW <= 0 || getWidth() <= 0 || getHeight() <= 0) return true;
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_MOVE && pending.get() > 24) return true;   // nghẽn → bỏ bớt MOVE
-        int n = Math.min(e.getPointerCount(), TaskProto.MAX_POINTERS);
-        int action = e.getAction();
+        final int n = Math.min(e.getPointerCount(), TaskProto.MAX_POINTERS);
+        int act = e.getAction();
         if (am == MotionEvent.ACTION_POINTER_DOWN || am == MotionEvent.ACTION_POINTER_UP) {
             if (e.getActionIndex() >= n) return true;
         } else {
-            action = am;
+            act = am;
         }
-        int[] ids = new int[n];
-        float[] xs = new float[n], ys = new float[n];
+        final int action = act;
+        final long downTime = e.getDownTime();
+        final long eventTime = e.getEventTime();
+        final int[] ids = new int[n];
+        final float[] xs = new float[n], ys = new float[n];
         for (int i = 0; i < n; i++) {
             ids[i] = e.getPointerId(i);
             xs[i] = TaskProto.scale(e.getX(i), getWidth(), dispW);
             ys[i] = TaskProto.scale(e.getY(i), getHeight(), dispH);
         }
-        final String line = TaskProto.encTouch(d, action, e.getDownTime(), e.getEventTime(), n, ids, xs, ys);
+        if (sysDirect) {
+            pending.incrementAndGet();
+            io.execute(new Runnable() { public void run() {
+                try {
+                    SystemTaskEngine.injectTouch(d, action, downTime, eventTime, n, ids, xs, ys);
+                } finally { pending.decrementAndGet(); }
+            } });
+            return true;
+        }
+        final String line = TaskProto.encTouch(d, action, downTime, eventTime, n, ids, xs, ys);
         pending.incrementAndGet();
         io.execute(new Runnable() { public void run() {
             try {

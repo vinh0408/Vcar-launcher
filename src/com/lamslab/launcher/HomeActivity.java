@@ -3865,6 +3865,7 @@ public class HomeActivity extends Activity {
 
     /** Đã biết máy chưa có Root và TaskServer (ADB) không chạy → mở Freeform ngay 0 ms, khỏi chờ su timeout. */
     private boolean preferFreeformDirect() {
+        if (TaskViewHost.isSystemPrivileged(this)) return false;
         return freeformOn() && prefs.getInt("root_state", 0) == 2 && !TaskViewHost.isServerReachable();
     }
 
@@ -14290,7 +14291,11 @@ public class HomeActivity extends Activity {
         row(s, R.drawable.ic_map, 0xFF22C55E, "Bản đồ màn hình chính",
                 hmOpt.title + (hmOpt.isExternalApp() ? " · " + hmOpt.pkg : ""),
                 new Runnable() { public void run() { pickHomeMapDialog(); } });
-        toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC, "Nhúng app vào ô Bản đồ", "Waze Mod / Vietmap / Google Maps / YouTube chạy ngay trong ô (Root, ADB hoặc Freeform)", taskOn(), new Runnable() {
+        boolean sysPip = TaskViewHost.isSystemPrivileged(this);
+        toggleRow(s, R.drawable.ic_map, sysPip ? 0xFF22C55E : 0xFF3DA9FC, "Nhúng app vào ô Bản đồ",
+                sysPip ? "Chế độ Hệ thống AOSP-PiP (uid " + android.os.Process.myUid() + ") · Nhúng trực tiếp Waze Mod / Vietmap / Maps không cần Root/ADB"
+                        : "Waze Mod / Vietmap / Google Maps / YouTube chạy ngay trong ô (AOSP-PiP, Root hoặc ADB)",
+                taskOn(), new Runnable() {
             public void run() {
                 boolean on = !taskOn();
                 prefs.edit().putBoolean("taskview_on", on).apply();
@@ -14298,35 +14303,41 @@ public class HomeActivity extends Activity {
                 refreshSettings();
             }
         });
-        boolean sysFf = FreeformLauncher.isSystemFreeformEnabled(this);
-        boolean sysRes = FreeformLauncher.isForceResizableEnabled(this);
-        toggleRow(s, R.drawable.ic_grid, freeformOn() ? 0xFF22C55E : 0xFF8A94A3,
-                "Cửa sổ nổi Freeform (không cần Root)",
-                FreeformBounds.statusSummary(freeformOn(), sysFf, sysRes, Build.VERSION.SDK_INT),
-                freeformOn(), new Runnable() {
-            public void run() {
-                if (!FreeformLauncher.isSupported()) {
-                    Toast.makeText(HomeActivity.this, "Thiết bị cần Android 7.0+ để dùng Freeform", Toast.LENGTH_SHORT).show();
-                    return;
+        if (sysPip) {
+            row(s, R.drawable.ic_spark, 0xFF22C55E, "Chế độ Hệ thống AOSP-PiP",
+                    "✓ Đang hoạt động (uid " + android.os.Process.myUid() + ") · Kéo Waze/Vietmap giữ nguyên tuyến khi bấm Home",
+                    new Runnable() { public void run() { showDeviceCapabilitiesDialog(); } });
+        } else {
+            boolean sysFf = FreeformLauncher.isSystemFreeformEnabled(this);
+            boolean sysRes = FreeformLauncher.isForceResizableEnabled(this);
+            toggleRow(s, R.drawable.ic_grid, freeformOn() ? 0xFF22C55E : 0xFF8A94A3,
+                    "Cửa sổ nổi Freeform (không cần Root)",
+                    FreeformBounds.statusSummary(freeformOn(), sysFf, sysRes, Build.VERSION.SDK_INT),
+                    freeformOn(), new Runnable() {
+                public void run() {
+                    if (!FreeformLauncher.isSupported()) {
+                        Toast.makeText(HomeActivity.this, "Thiết bị cần Android 7.0+ để dùng Freeform", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    prefs.edit().putBoolean("freeform_map_on", !freeformOn()).apply();
+                    updateTaskChips();
+                    refreshSettings();
                 }
-                prefs.edit().putBoolean("freeform_map_on", !freeformOn()).apply();
-                updateTaskChips();
-                refreshSettings();
+            });
+            if (freeformOn() && !sysFf && !sysRes) {
+                row(s, R.drawable.ic_settings, 0xFFF5A524, "Bật Freeform hệ thống",
+                        "Mở Tùy chọn nhà phát triển › bật \"Bật cửa sổ dạng tự do\"",
+                        new Runnable() { public void run() { openDevSettingsForFreeform(); } });
             }
-        });
-        if (freeformOn() && !sysFf && !sysRes) {
-            row(s, R.drawable.ic_settings, 0xFFF5A524, "Bật Freeform hệ thống",
-                    "Mở Tùy chọn nhà phát triển › bật \"Bật cửa sổ dạng tự do\"",
-                    new Runnable() { public void run() { openDevSettingsForFreeform(); } });
-        }
-        rootWatchRow(s);
-        if (taskOn()) {
-            int rs = prefs.getInt("root_state", 0);   // 0 chưa kiểm · 1 có · 2 không
-            row(s, R.drawable.ic_map, rs == 1 ? 0xFF22C55E : rs == 2 ? 0xFFE5484D : 0xFF8A94A3, "Quyền root cho TaskView",
-                    rs == 1 ? "Đã có quyền root · chạm để kiểm lại"
-                            : rs == 2 ? "Chưa có · chạm › Magisk › Siêu người dùng › bật Vcar Launcher"
-                                      : "Chạm để kiểm / xin quyền root",
-                    new Runnable() { public void run() { checkRootForTask(); } });
+            rootWatchRow(s);
+            if (taskOn()) {
+                int rs = prefs.getInt("root_state", 0);   // 0 chưa kiểm · 1 có · 2 không
+                row(s, R.drawable.ic_map, rs == 1 ? 0xFF22C55E : rs == 2 ? 0xFFE5484D : 0xFF8A94A3, "Quyền root cho TaskView",
+                        rs == 1 ? "Đã có quyền root · chạm để kiểm lại"
+                                : rs == 2 ? "Chưa có · cài bản VcarLauncher-AOSP-PiP (không Root) hoặc dùng Magisk/ADB"
+                                          : "Chạm để kiểm / xin quyền root",
+                        new Runnable() { public void run() { checkRootForTask(); } });
+            }
         }
         boolean ks = KeyService.enabled(this);
         row(s, R.drawable.ic_car, ks ? 0xFF22C55E : 0xFFE5484D, "Bắt phím vô lăng toàn cục",
@@ -14993,6 +15004,8 @@ public class HomeActivity extends Activity {
     /** Màn chẩn đoán thiết bị & đặc quyền (hữu ích cho Android AI Box như Carlinkit Tbox Ultra 2). */
     private void showDeviceCapabilitiesDialog() {
         final boolean sys = hasSysInstall();
+        final boolean sysPip = TaskViewHost.isSystemPrivileged(this);
+        final int myUid = android.os.Process.myUid();
         final boolean rootOk = prefs.getInt("root_state", 0) == 1;
         final boolean notifOk = MediaListener.isConnected();
         final boolean overlayOk = NavOverlay.canDraw(this);
@@ -15001,7 +15014,8 @@ public class HomeActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 final boolean adbOpen = AdbLocalClient.isPortOpen(AdbLocalClient.DEFAULT_PORT, 350);
-                final String mode = sys ? "Đầy đủ (System priv-app)"
+                final String mode = sysPip ? "Đầy đủ (Hệ thống AOSP-PiP · uid " + myUid + ")"
+                        : sys ? "Đầy đủ (System priv-app)"
                         : rootOk ? "Đầy đủ (Root)"
                         : adbOpen ? "Chia màn hình app thật (ADB TCP 5555)"
                         : "Cơ bản (Standard – chưa bật Root/ADB)";
@@ -15010,15 +15024,14 @@ public class HomeActivity extends Activity {
                         + "RAM: " + (ramMb > 0 ? (Math.round(ramMb / 102.4f) / 10f) + " GB" : "Không rõ")
                         + " · Hiệu năng: " + PerfProfile.tierLabel(tier) + "\n\n"
                         + "Mức đặc quyền hiện tại:\n• " + mode + "\n\n"
+                        + "• Quyền Hệ thống AOSP-PiP (Nhúng trực tiếp): " + (sysPip ? "✓ Có (uid " + myUid + ")" : "— Chưa (dùng bản APK AOSP-PiP)") + "\n"
                         + "• Quyền Hệ thống (priv-app): " + (sys ? "✓ Có" : "— Chưa") + "\n"
                         + "• Quyền Root (Magisk/su): " + (rootOk ? "✓ Có" : "— Chưa") + "\n"
                         + "• ADB nội bộ (127.0.0.1:5555): " + (adbOpen ? "✓ Đang mở" : "— Đang đóng") + "\n"
                         + "• Truy cập thông báo (Nhạc / TBT): " + (notifOk ? "✓ Đã bật" : "— Chưa bật") + "\n"
                         + "• Vẽ đè ứng dụng (Thẻ rẽ nổi): " + (overlayOk ? "✓ Đã bật" : "— Chưa bật") + "\n\n"
                         + "Mẹo cho Android Box chưa root (vd Carlinkit Tbox Ultra 2):\n"
-                        + "Bật Gỡ lỗi USB / ADB qua mạng và chạy lệnh:\n"
-                        + "adb tcpip 5555\n"
-                        + "Sau đó bấm \"Khởi chạy TaskServer (ADB)\" để dùng chia màn hình app thật mà không cần root.";
+                        + "Cài bản VcarLauncher-AOSP-PiP-release.apk để nhúng trực tiếp Waze Mod / Vietmap / Maps không cần Root/ADB; hoặc bật ADB qua mạng (adb tcpip 5555) rồi bấm \"Khởi chạy TaskServer (ADB)\".";
                 handler.post(new Runnable() {
                     public void run() {
                         if (isFinishing() || isDestroyed()) return;

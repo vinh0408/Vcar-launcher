@@ -56,6 +56,21 @@ public class GitHubUpdateTest {
         GitHubUpdate.Info bad = GitHubUpdate.parseReleaseJson("{bad json", 196, "2.3.70");
         check(bad.error != null && !bad.available, "invalid json returns error");
 
+        // Dual-APK release: AOSP-PiP listed alphabetically first, standard second
+        String dualJson = "{"
+                + "\"tag_name\":\"v3.1.0\","
+                + "\"draft\":false,"
+                + "\"prerelease\":false,"
+                + "\"body\":\"## Vcar Launcher v3.1.0\\n- **Version:** `3.1.0` (versionCode `209`)\","
+                + "\"assets\":["
+                + "{\"name\":\"VcarLauncher-v3.1.0-AOSP-PiP-release.apk\",\"size\":5200000,\"browser_download_url\":\"https://github.com/vinh0408/Vcar-launcher/releases/download/v3.1.0/VcarLauncher-v3.1.0-AOSP-PiP-release.apk\"},"
+                + "{\"name\":\"VcarLauncher-v3.1.0-release.apk\",\"size\":5100000,\"browser_download_url\":\"https://github.com/vinh0408/Vcar-launcher/releases/download/v3.1.0/VcarLauncher-v3.1.0-release.apk\"}"
+                + "]}";
+        GitHubUpdate.Info stdPick = GitHubUpdate.parseReleaseJson(dualJson, 208, "3.0.0", false);
+        check(stdPick.available && stdPick.downloadUrl.endsWith("VcarLauncher-v3.1.0-release.apk"), "standard build skips AOSP-PiP APK");
+        GitHubUpdate.Info aospPick = GitHubUpdate.parseReleaseJson(dualJson, 208, "3.0.0", true);
+        check(aospPick.available && aospPick.downloadUrl.endsWith("VcarLauncher-v3.1.0-AOSP-PiP-release.apk"), "AOSP-PiP build picks AOSP-PiP APK");
+
         System.out.println("GitHubUpdateTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);
     }
