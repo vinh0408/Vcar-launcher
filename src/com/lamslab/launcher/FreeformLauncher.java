@@ -121,9 +121,15 @@ final class FreeformLauncher {
             }
         }
 
+        Intent ffIntent = new Intent(intent);
+        ffIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchBounds(bounds);
-        // Android 9–14: đặt rõ WINDOWING_MODE_FREEFORM = 5 khi hệ thống đã bật Freeform
+        // Android 9–15: vừa gọi reflection vừa ghi trực tiếp khóa Bundle "android.activity.windowingMode" = 5
+        // để tránh bị chính sách Hidden API của Android 12–15 chặn âm thầm.
         try {
             Method m = ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class);
             m.invoke(opts, WINDOWING_MODE_FREEFORM);
@@ -136,8 +142,14 @@ final class FreeformLauncher {
         }
 
         Bundle bundle = opts.toBundle();
+        if (bundle != null) {
+            bundle.putInt("android.activity.windowingMode", WINDOWING_MODE_FREEFORM);
+            if (Build.VERSION.SDK_INT >= 26) {
+                bundle.putInt("android.activity.launchDisplayId", 0);
+            }
+        }
         try {
-            c.startActivity(intent, bundle);
+            c.startActivity(ffIntent, bundle);
             Log.i(TAG, "Đã mở Freeform " + pkg + " tại " + bounds.toShortString());
             return RESULT_FREEFORM;
         } catch (Throwable t) {
