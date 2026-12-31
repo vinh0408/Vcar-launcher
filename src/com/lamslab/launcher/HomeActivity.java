@@ -3616,12 +3616,16 @@ public class HomeActivity extends Activity {
         bl.leftMargin = 20; bl.topMargin = 20; bl.rightMargin = 200;
         mapFace.addView(navBanner, bl);
 
-        // 2.1.42: hàng chip chọn app nhúng (thay nút "Mở Google Maps") + thanh ◀ ⤢ ✕ khi đang nhúng
+        // 2.1.42 / 2.9.1: hàng chip chọn app bản đồ đặt trong HorizontalScrollView để không bị ép xuống dòng trên màn dọc
+        taskChipsScroll = new android.widget.HorizontalScrollView(this);
+        taskChipsScroll.setHorizontalScrollBarEnabled(false);
+        taskChipsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         taskChips = new LinearLayout(this);
         taskChips.setOrientation(LinearLayout.HORIZONTAL);
-        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58, Gravity.BOTTOM | Gravity.LEFT);
-        op.leftMargin = 20; op.bottomMargin = 20;
-        mapFace.addView(taskChips, op);
+        taskChipsScroll.addView(taskChips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58));
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58, Gravity.BOTTOM | Gravity.LEFT);
+        op.leftMargin = 16; op.rightMargin = 16; op.bottomMargin = 16;
+        mapFace.addView(taskChipsScroll, op);
         mapEmb.face = mapFace;
         buildBar(mapEmb);
         updateTaskChips();
@@ -3717,8 +3721,8 @@ public class HomeActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 float sx = stage != null && stage.getScaleX() > 0.05f ? stage.getScaleX() : 1f;
                 float sy = stage != null && stage.getScaleY() > 0.05f ? stage.getScaleY() : 1f;
-                boolean ok = FreeformLauncher.launchInViewBounds(HomeActivity.this, pkg, target, sx, sy);
-                if (!ok) {
+                int res = FreeformLauncher.launchWithResult(HomeActivity.this, pkg, target, sx, sy);
+                if (res == FreeformLauncher.RESULT_FAILED) {
                     AppEntry a = findApp(pkg);
                     if (a != null) launch(a);
                     else Toast.makeText(HomeActivity.this, "Không mở được ứng dụng bản đồ", Toast.LENGTH_SHORT).show();
@@ -3726,12 +3730,11 @@ public class HomeActivity extends Activity {
                 }
                 if (showToast) {
                     String name = appLabel(pkg);
-                    if (!freeformHintShown && !FreeformLauncher.isSystemFreeformEnabled(HomeActivity.this)
-                            && !FreeformLauncher.isForceResizableEnabled(HomeActivity.this)) {
-                        freeformHintShown = true;
-                        Toast.makeText(HomeActivity.this, "Đang mở " + name + " dạng cửa sổ nổi · Nếu mở toàn màn hình, hãy bật Freeform trong Cài đặt", Toast.LENGTH_LONG).show();
-                    } else {
+                    if (res == FreeformLauncher.RESULT_FREEFORM) {
                         Toast.makeText(HomeActivity.this, "Đang mở " + name + " khớp khung Bản đồ (Freeform)", Toast.LENGTH_SHORT).show();
+                    } else if (!freeformHintShown) {
+                        freeformHintShown = true;
+                        Toast.makeText(HomeActivity.this, "Đã mở " + name + " · Muốn chạy trong khung ô Bản đồ (không Root), bật \"Cửa sổ dạng tự do\" trong Tùy chọn nhà phát triển", Toast.LENGTH_LONG).show();
                     }
                 }
             }
@@ -3846,6 +3849,7 @@ public class HomeActivity extends Activity {
     private final Embed mapEmb = new Embed(true), ytEmb = new Embed(false);
     private Embed fullEmb;
     private FrameLayout taskFullLayer;
+    private android.widget.HorizontalScrollView taskChipsScroll;
     private LinearLayout taskChips;
     private View ytOpenBtn;
 
@@ -3996,6 +4000,7 @@ public class HomeActivity extends Activity {
         if (taskChips == null) return;
         taskChips.removeAllViews();
         boolean emb = mapEmb.active();
+        if (taskChipsScroll != null) taskChipsScroll.setVisibility(emb ? View.GONE : View.VISIBLE);
         taskChips.setVisibility(emb ? View.GONE : View.VISIBLE);
         final HomeMapConfig.Option active = selectedHomeMap();
         View web = pill(R.drawable.ic_map, "OpenStreetMap", !emb && !active.isExternalApp());
@@ -4008,12 +4013,12 @@ public class HomeActivity extends Activity {
         taskChips.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58));
 
         List<HomeMapConfig.Option> ext = HomeMapConfig.externalMapApps(mapCandidates());
-        boolean ff = freeformOn();
+        boolean ffReady = freeformOn() && FreeformLauncher.isFreeformReady(this);
         for (int i = 0; i < ext.size(); i++) {
             final HomeMapConfig.Option opt = ext.get(i);
             boolean chosen = !emb && HomeMapConfig.isOptionSelected(opt, active);
             int ic = HomeMapConfig.PROVIDER_GMAPS.equals(opt.provider) ? R.drawable.ic_nav : R.drawable.ic_map;
-            String chipLabel = (chosen && ff) ? ("⊞ " + opt.title) : opt.title;
+            String chipLabel = (chosen && ffReady) ? ("⊞ " + opt.title) : opt.title;
             View chip = pill(ic, chipLabel, chosen);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -4436,6 +4441,9 @@ public class HomeActivity extends Activity {
         if (mapWeb != null) return;
         mapWeb = newWeb();
         if (mapWeb == null) return;
+        try {
+            mapWeb.getSettings().setUserAgentString("VcarLauncher/2.9 (Android; +https://github.com/vinh0408/Vcar-launcher)");
+        } catch (Throwable ignored) { }
         mapWeb.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
@@ -4447,7 +4455,8 @@ public class HomeActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(android.webkit.WebView v, String url) {
                 if (url.startsWith("about:") || url.contains("output=embed")
-                        || url.contains("basemaps.cartocdn.com") || url.contains("openstreetmap.org")) return false;
+                        || url.contains("vcar-launcher.local") || url.contains("openstreetmap.org")
+                        || url.contains("google.com")) return false;
                 startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 return true;
             }
@@ -4498,14 +4507,14 @@ public class HomeActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }
-        String key = "osm|" + isDay + "|" + pal.accent;
+        String key = "osm2|" + isDay + "|" + pal.accent;
         if (!force && key.equals(loadedMapKey)) {
             pushOsmPosition();
             loadedLat = mapLat; loadedLon = mapLon;
             return;
         }
         String html = OsmMapHtml.build(mapLat, mapLon, isDay, pal.accent);
-        mapWeb.loadDataWithBaseURL("https://basemaps.cartocdn.com/", html, "text/html", "UTF-8", null);
+        mapWeb.loadDataWithBaseURL("https://vcar-launcher.local/", html, "text/html", "UTF-8", null);
         loadedLat = mapLat; loadedLon = mapLon; loadedMapKey = key;
     }
 

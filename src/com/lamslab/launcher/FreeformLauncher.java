@@ -20,12 +20,19 @@ import java.util.List;
  * Mở ứng dụng bản đồ (Waze Mod / Vietmap / Google Maps) ở chế độ cửa sổ nổi Freeform
  * đặt khớp đúng khung tọa độ của ô Bản đồ trên màn hình chính — KHÔNG cần Root hay ADB.
  *
- * Hoạt động tốt nhất trên Android Box / Android 10–14 có hỗ trợ Freeform (Carlinkit Tbox Ultra 2…).
- * Tự động rơi về mở app bình thường nếu ROM chặn Freeform.
+ * Quan trọng trên Android 12–14 (Carlinkit Tbox Ultra 2…):
+ *  - Chỉ truyền {@code WINDOWING_MODE_FREEFORM} khi hệ thống đã bật cờ Freeform
+ *    ({@code enable_freeform_support} / {@code force_resizable_activities}).
+ *  - Nếu hệ thống chưa bật Freeform, mở app trực tiếp theo luồng chuẩn để tránh bị Android 13
+ *    âm thầm nuốt lệnh khởi chạy (đặc biệt khi app như Waze đang chạy sẵn dưới nền).
  */
 final class FreeformLauncher {
     private static final String TAG = "FreeformMap";
     private static final int WINDOWING_MODE_FREEFORM = 5;   // android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+
+    static final int RESULT_FAILED = 0;
+    static final int RESULT_FREEFORM = 1;
+    static final int RESULT_NORMAL = 2;
 
     private FreeformLauncher() { }
 
@@ -50,6 +57,10 @@ final class FreeformLauncher {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    static boolean isFreeformReady(Context c) {
+        return isSupported() && (isSystemFreeformEnabled(c) || isForceResizableEnabled(c));
     }
 
     /** Tính Rect vật lý trên màn hình khớp với targetView (tính cả stageScale của HomeActivity). */
@@ -85,38 +96,38 @@ final class FreeformLauncher {
             }
         }
         if (i == null) return null;
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         return i;
     }
 
     /**
-     * Mở app ở chế độ Freeform khớp khung targetView.
-     * @return true nếu đã gửi lệnh khởi chạy thành công (kể cả khi ROM mở full-screen do chặn Freeform).
+     * Mở app ở chế độ Freeform nếu hệ thống đã bật Freeform; nếu chưa bật Freeform thì mở thẳng app bình thường
+     * để không bao giờ bị Android 12/13 nuốt lệnh mở cửa sổ.
      */
-    static boolean launchInViewBounds(Context c, String pkg, View targetView, float stageScaleX, float stageScaleY) {
+    static int launchWithResult(Context c, String pkg, View targetView, float stageScaleX, float stageScaleY) {
         Intent intent = buildLaunchIntent(c, pkg);
-        if (intent == null) return false;
-        Rect bounds = isSupported() ? boundsForView(c, targetView, stageScaleX, stageScaleY) : null;
-        if (bounds == null || Build.VERSION.SDK_INT < 24) {
+        if (intent == null) return RESULT_FAILED;
+
+        boolean ready = isFreeformReady(c);
+        Rect bounds = ready ? boundsForView(c, targetView, stageScaleX, stageScaleY) : null;
+        if (!ready || bounds == null || Build.VERSION.SDK_INT < 24) {
             try {
                 c.startActivity(intent);
-                return true;
+                Log.i(TAG, "Mở bản đồ bình thường (hệ thống chưa bật Freeform): " + pkg);
+                return RESULT_NORMAL;
             } catch (Throwable t) {
                 Log.w(TAG, "startActivity thường thất bại: " + pkg, t);
-                return false;
+                return RESULT_FAILED;
             }
         }
 
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchBounds(bounds);
-        // Android 9–14: đặt rõ WINDOWING_MODE_FREEFORM = 5 (dùng reflection an toàn để không crash trên ROM khoá hidden API)
+        // Android 9–14: đặt rõ WINDOWING_MODE_FREEFORM = 5 khi hệ thống đã bật Freeform
         try {
             Method m = ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class);
             m.invoke(opts, WINDOWING_MODE_FREEFORM);
         } catch (Throwable ignored) { }
-        // Bảo đảm mở trên màn hình chính (display 0)
         if (Build.VERSION.SDK_INT >= 26) {
             try {
                 Method md = ActivityOptions.class.getMethod("setLaunchDisplayId", int.class);
@@ -128,16 +139,20 @@ final class FreeformLauncher {
         try {
             c.startActivity(intent, bundle);
             Log.i(TAG, "Đã mở Freeform " + pkg + " tại " + bounds.toShortString());
-            return true;
+            return RESULT_FREEFORM;
         } catch (Throwable t) {
-            Log.w(TAG, "Mở Freeform lỗi (" + t.getClass().getSimpleName() + "), thử mở bình thường: " + pkg);
+            Log.w(TAG, "Mở Freeform lỗi (" + t.getClass().getSimpleName() + "), mở bình thường: " + pkg);
             try {
                 c.startActivity(intent);
-                return true;
+                return RESULT_NORMAL;
             } catch (Throwable t2) {
                 Log.w(TAG, "Mở thường cũng thất bại: " + pkg, t2);
-                return false;
+                return RESULT_FAILED;
             }
         }
+    }
+
+    static boolean launchInViewBounds(Context c, String pkg, View targetView, float stageScaleX, float stageScaleY) {
+        return launchWithResult(c, pkg, targetView, stageScaleX, stageScaleY) != RESULT_FAILED;
     }
 }

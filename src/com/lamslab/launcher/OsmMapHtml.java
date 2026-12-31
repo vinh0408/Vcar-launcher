@@ -3,24 +3,24 @@ package com.lamslab.launcher;
 import java.util.Locale;
 
 /**
- * Sinh trang HTML5 Canvas bản đồ OpenStreetMap / CARTO chuẩn buồng lái (thuần nội bộ, 0 thư viện CDN):
- *  - Hỗ trợ giao diện Sáng (CARTO Voyager) và Tối thật (CARTO Dark Matter, không đảo màu CSS xấu)
+ * Sinh trang HTML5 Canvas bản đồ OpenStreetMap chuẩn buồng lái (thuần nội bộ, 0 thư viện CDN, 0 API key):
+ *  - Dùng tile OpenStreetMap chuẩn (miễn phí, không cần API key) + tự động dự phòng sang Google Road VN nếu OSM chậm/lỗi
+ *  - Chế độ Tối thật bằng bộ lọc canvas chỉ áp lên lớp bản đồ (giữ nguyên màu mũi tên xe & nút điều khiển)
  *  - Tự xoay theo hướng xe chạy (Heading-up) khi xe di chuyển (> 5 km/h) + mũi tên định vị xe ngay tâm
- *  - Kéo thả xem bản đồ, nút phóng to (+), thu nhỏ (−), căn giữa lại xe (◎) và chuyển Heading-up / North-up
+ *  - Nút phóng to (+), thu nhỏ (−), xoay hướng (🧭), căn giữa (◎) gọn ở góc trên phải không bị cắt trên màn dọc
  *  - Cập nhật mượt qua JS {@code window.vcarSetPos(lat, lon, bearing, speedKmh)} không cần tải lại WebView.
  *
  * Thuần Java để chạy unit test trực tiếp không cần Android SDK.
  */
 public final class OsmMapHtml {
-    public static final String TILE_LIGHT = "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png";
-    public static final String TILE_DARK = "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png";
-    public static final String TILE_OSM_FALLBACK = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    public static final String TILE_PRIMARY = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    public static final String TILE_FALLBACK = "https://mt1.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}";
 
     private OsmMapHtml() { }
 
-    /** Trả về URL tile phù hợp ngày / đêm. */
+    /** Trả về URL tile chính (không cần API key). */
     public static String tileTemplate(boolean isDay) {
-        return isDay ? TILE_LIGHT : TILE_DARK;
+        return TILE_PRIMARY;
     }
 
     /** Sinh trang HTML hoàn chỉnh cho WebView ô Bản đồ. */
@@ -32,18 +32,18 @@ public final class OsmMapHtml {
         String ctrlBg = isDay ? "rgba(255,255,255,0.92)" : "rgba(15,23,34,0.88)";
         String ctrlFg = isDay ? "#0F1722" : "#F2F5F8";
         String accent = String.format(Locale.US, "#%06X", accentColor & 0xFFFFFF);
-        String primaryTile = tileTemplate(isDay);
+        String darkFlag = isDay ? "false" : "true";
 
         return "<!doctype html><html><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>"
                 + "<style>"
                 + "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:" + bg + ";touch-action:none;font-family:sans-serif}"
                 + "canvas{display:block;width:100%;height:100%}"
-                + ".ctrls{position:fixed;right:14px;bottom:84px;display:flex;flex-direction:column;gap:8px;z-index:5}"
-                + ".btn{width:46px;height:46px;border-radius:23px;border:0;background:" + ctrlBg + ";color:" + ctrlFg
-                + ";font-size:22px;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center}"
+                + ".ctrls{position:fixed;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:5}"
+                + ".btn{width:38px;height:38px;border-radius:19px;border:0;background:" + ctrlBg + ";color:" + ctrlFg
+                + ";font-size:19px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.32);display:flex;align-items:center;justify-content:center;padding:0}"
                 + ".btn.on{background:" + accent + ";color:#fff}"
-                + ".attr{position:fixed;right:10px;bottom:6px;font-size:10px;color:" + ctrlFg + ";opacity:0.6;pointer-events:none}"
+                + ".attr{position:fixed;right:10px;bottom:4px;font-size:9px;color:" + ctrlFg + ";opacity:0.55;pointer-events:none}"
                 + "</style></head><body>"
                 + "<canvas id='c'></canvas>"
                 + "<div class='ctrls'>"
@@ -52,27 +52,28 @@ public final class OsmMapHtml {
                 + "<button class='btn on' id='hd' aria-label='Xoay theo hướng xe'>🧭</button>"
                 + "<button class='btn on' id='rc' aria-label='Về vị trí xe'>◎</button>"
                 + "</div>"
-                + "<div class='attr'>© OpenStreetMap · CARTO</div>"
+                + "<div class='attr'>© OpenStreetMap</div>"
                 + "<script>"
                 + "(function(){"
                 + "var cv=document.getElementById('c'),ctx=cv.getContext('2d');"
-                + "var TILE='" + primaryTile + "',FALLBACK='" + TILE_OSM_FALLBACK + "',ACCENT='" + accent + "',BG='" + bg + "';"
+                + "var TILE='" + TILE_PRIMARY + "',FALLBACK='" + TILE_FALLBACK + "',ACCENT='" + accent + "',BG='" + bg + "',DARK=" + darkFlag + ";"
                 + "var lat=" + String.format(Locale.US, "%.6f", lat) + ",lon=" + String.format(Locale.US, "%.6f", lon) + ";"
                 + "var carLat=lat,carLon=lon,bearing=0,smoothB=0,speed=0,z=" + initZoom + ";"
-                + "var follow=true,headingUp=true,tiles={},cacheOrder=[];"
+                + "var follow=true,headingUp=true,tiles={},cacheOrder=[],useFb=false;"
                 + "function resize(){var dpr=Math.min(window.devicePixelRatio||1,2);cv.width=Math.max(1,Math.floor(window.innerWidth*dpr));cv.height=Math.max(1,Math.floor(window.innerHeight*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);draw();}"
                 + "function lon2x(lo,zm){return (lo+180)/360*Math.pow(2,zm);}"
                 + "function lat2y(la,zm){var r=la*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*Math.pow(2,zm);}"
                 + "function x2lon(x,zm){return x/Math.pow(2,zm)*360-180;}"
                 + "function y2lat(y,zm){var n=Math.PI-2*Math.PI*y/Math.pow(2,zm);return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));}"
+                + "function tileUrl(tpl,zm,tx,ty){return tpl.replace('{z}',zm).replace('{x}',tx).replace('{y}',ty);}"
                 + "function getTile(zm,tx,ty){"
                 + "var max=1<<zm;if(ty<0||ty>=max)return null;tx=((tx%max)+max)%max;"
                 + "var k=zm+'/'+tx+'/'+ty;var t=tiles[k];if(t)return t;"
                 + "if(cacheOrder.length>96){var old=cacheOrder.shift();delete tiles[old];}"
-                + "var im=new Image();im.crossOrigin='anonymous';im.ok=false;"
+                + "var im=new Image();im.ok=false;im.fb=useFb;"
                 + "im.onload=function(){im.ok=true;draw();};"
-                + "im.onerror=function(){if(!im.fb){im.fb=true;im.src=FALLBACK.replace('{z}',zm).replace('{x}',tx).replace('{y}',ty);}};"
-                + "im.src=TILE.replace('{z}',zm).replace('{x}',tx).replace('{y}',ty);"
+                + "im.onerror=function(){if(!im.fb){im.fb=true;useFb=true;im.src=tileUrl(FALLBACK,zm,tx,ty);}};"
+                + "im.src=tileUrl(useFb?FALLBACK:TILE,zm,tx,ty);"
                 + "tiles[k]=im;cacheOrder.push(k);return im;}"
                 + "function draw(){"
                 + "var w=window.innerWidth,h=window.innerHeight;ctx.fillStyle=BG;ctx.fillRect(0,0,w,h);"
@@ -80,16 +81,18 @@ public final class OsmMapHtml {
                 + "var rot=headingUp?(-smoothB*Math.PI/180):0;"
                 + "var diag=Math.hypot(w,h)/2+256;"
                 + "var span=Math.ceil(diag/256)+1;"
-                + "ctx.save();ctx.translate(w/2,h*0.54);if(rot)ctx.rotate(rot);"
+                + "ctx.save();ctx.translate(w/2,h*0.46);if(rot)ctx.rotate(rot);"
+                + "if(DARK&&typeof ctx.filter!=='undefined'){ctx.filter='invert(92%) hue-rotate(180deg) brightness(0.90) contrast(0.95) saturate(0.85)';}"
                 + "var ix=Math.floor(cx),iy=Math.floor(cy);"
                 + "for(var dx=-span;dx<=span;dx++){for(var dy=-span;dy<=span;dy++){"
                 + "var im=getTile(z,ix+dx,iy+dy);if(im&&im.ok){"
                 + "ctx.drawImage(im,Math.floor((ix+dx-cx)*256),Math.floor((iy+dy-cy)*256),257,257);"
                 + "}}}"
+                + "if(typeof ctx.filter!=='undefined'){ctx.filter='none';}"
                 + "var px=(lon2x(carLon,z)-cx)*256,py=(lat2y(carLat,z)-cy)*256;"
                 + "ctx.save();ctx.translate(px,py);ctx.rotate(smoothB*Math.PI/180);"
-                + "ctx.beginPath();ctx.arc(0,0,22,0,Math.PI*2);ctx.fillStyle='rgba(61,169,252,0.22)';ctx.fill();"
-                + "ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(11,12);ctx.lineTo(0,6);ctx.lineTo(-11,12);ctx.closePath();"
+                + "ctx.beginPath();ctx.arc(0,0,20,0,Math.PI*2);ctx.fillStyle='rgba(61,169,252,0.24)';ctx.fill();"
+                + "ctx.beginPath();ctx.moveTo(0,-15);ctx.lineTo(10,11);ctx.lineTo(0,5);ctx.lineTo(-10,11);ctx.closePath();"
                 + "ctx.fillStyle=ACCENT;ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle='#FFFFFF';ctx.stroke();"
                 + "ctx.restore();ctx.restore();}"
                 + "function syncBtns(){document.getElementById('rc').className='btn'+(follow?' on':'');document.getElementById('hd').className='btn'+(headingUp?' on':'');}"
