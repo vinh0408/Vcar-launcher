@@ -128,8 +128,54 @@ public final class ScreenLayout {
 
     /** Tính vị trí từng thẻ trên Trang chủ cho cả màn dọc (xếp tầng) lẫn màn ngang (2 cột). */
     public static HomeBoxes computeHome(Metrics m, boolean showAlbum, boolean compact) {
+        return computeHome(m, showAlbum, compact, false);
+    }
+
+    /**
+     * Tính vị trí từng thẻ trên Trang chủ.
+     * Khi {@code portraitSplit = true} trên màn dọc (vd Ford Everest SYNC 4):
+     *  - Cột phải (55% rộng, cao trọn phần trên thanh ứng dụng): Bản đồ 3D / Nhạc buồng lái
+     *  - Cột trái (45% rộng): Thẻ Đồng hồ/Ngày/Âm lịch ở trên + Tốc độ/OBD (+ Album nếu bật) ở dưới
+     *  - Thanh dưới rộng toàn màn hình: Ứng dụng nhanh + chuyển mặt (Nhạc / Bản đồ / YouTube / Lịch / Radio).
+     */
+    public static HomeBoxes computeHome(Metrics m, boolean showAlbum, boolean compact, boolean portraitSplit) {
         HomeBoxes hb = new HomeBoxes();
         int G = m.gap;
+
+        if (m.portrait && portraitSplit) {
+            int x = m.contentX, y = m.contentY, w = m.contentW, ch = m.contentH;
+            int appsH = compact ? 78 : 90;
+            int topH = Math.max(420, ch - appsH - G);
+            int leftW = clamp(Math.round((w - G) * 0.45f), 410, 500);
+            int rightW = w - G - leftW;
+
+            hb.music = new RectI(x + leftW + G, y, rightW, topH);
+            if (showAlbum) {
+                int heroH = clamp(Math.round(topH * 0.39f), 320, 420);
+                int albH = clamp(Math.round(topH * 0.24f), 190, 260);
+                int spdH = Math.max(220, topH - heroH - albH - 2 * G);
+                int ov = (heroH + spdH + albH + 2 * G) - topH;
+                if (ov > 0) {
+                    int cutA = Math.min(ov / 2, Math.max(0, albH - 160));
+                    albH -= cutA;
+                    int cutH = Math.min(ov - cutA, Math.max(0, heroH - 280));
+                    heroH -= cutH;
+                    spdH = Math.max(180, topH - heroH - albH - 2 * G);
+                }
+                hb.hero = new RectI(x, y, leftW, heroH);
+                hb.speed = new RectI(x, y + heroH + G, leftW, spdH);
+                hb.album = new RectI(x, y + heroH + G + spdH + G, leftW, albH);
+            } else {
+                int heroH = clamp(Math.round(topH * 0.44f), 340, 460);
+                int spdH = Math.max(240, topH - heroH - G);
+                hb.hero = new RectI(x, y, leftW, heroH);
+                hb.speed = new RectI(x, y + heroH + G, leftW, spdH);
+                hb.album = null;
+            }
+            hb.apps = new RectI(x, y + topH + G, w, appsH);
+            hb.aiPanelX = x;
+            return hb;
+        }
 
         if (m.portrait) {
             int x = m.contentX, w = m.contentW, ch = m.contentH;

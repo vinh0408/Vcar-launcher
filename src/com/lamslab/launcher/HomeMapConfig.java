@@ -113,8 +113,8 @@ public final class HomeMapConfig {
      */
     public static List<Option> availableOptions(List<InstalledApp> installed) {
         ArrayList<Option> out = new ArrayList<Option>();
-        out.add(new Option(PROVIDER_OSM, "", "OpenStreetMap (Mặc định)",
-                "Bản đồ tích hợp sẵn ngay trên màn hình chính · Không cần Root/ADB"));
+        out.add(new Option(PROVIDER_OSM, "", "Bản đồ 3D (Mặc định)",
+                "Bản đồ vector 3D góc nghiêng tích hợp sẵn · Không cần Root/ADB"));
 
         if (installed == null || installed.isEmpty()) return out;
 

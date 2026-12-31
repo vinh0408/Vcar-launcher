@@ -1957,7 +1957,7 @@ public class HomeActivity extends Activity {
         if (driveMode) buildDrive(); else {
         tripTitle = null; tripSub = null;
         boolean album = showAlbum();
-        ScreenLayout.HomeBoxes hb = ScreenLayout.computeHome(sm, album, compactMode());
+        ScreenLayout.HomeBoxes hb = ScreenLayout.computeHome(sm, album, compactMode(), portraitSplitMode());
         buildHero(hb.hero.x, hb.hero.y, hb.hero.w, hb.hero.h);
         buildMusic(hb.music.x, hb.music.y, hb.music.w, hb.music.h);
         buildApps(hb.apps.x, hb.apps.y, hb.apps.w, hb.apps.h);
@@ -2489,17 +2489,19 @@ public class HomeActivity extends Activity {
 
     private void buildHero(int x, int y, int w, int h) {
         boolean port = isPortrait();
+        boolean narrow = w < 640;
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(port ? 28 : 44, port ? 18 : 24, port ? 28 : 44, port ? 18 : 24);
+        card.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        card.setGravity(narrow ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+        card.setPadding(narrow ? 20 : (port ? 28 : 44), narrow ? 14 : (port ? 18 : 24),
+                narrow ? 20 : (port ? 28 : 44), narrow ? 14 : (port ? 18 : 24));
         card.setBackground(round(pal.card, cardR(), pal.border));
         lift(card);
         heroCardView = card;
         stage.addView(card, at(x, y, w, h));
 
         int maxAv = sm != null ? sm.heroAvatarMax : 250;
-        int av = Math.min(maxAv, h - (port ? 36 : 48));
+        int av = narrow ? 54 : Math.min(maxAv, h - (port ? 36 : 48));
         avatarViewPx = av;
         FrameLayout avBox = new FrameLayout(this);
         avatar = new AvatarView(this);
@@ -2515,25 +2517,22 @@ public class HomeActivity extends Activity {
         heroMusic = new LinearLayout(this);
         heroMusic.setOrientation(LinearLayout.HORIZONTAL);
         heroMusic.setGravity(Gravity.CENTER_VERTICAL);
-        heroMusic.setPadding(14, 0, 16, 0);
-        heroMusic.setBackground(round(pal.day ? 0xF2FFFFFF : 0xF21A2130, 22, pal.accent));
+        heroMusic.setPadding(12, 0, 14, 0);
+        heroMusic.setBackground(round(pal.day ? 0xF2FFFFFF : 0xF21A2130, 20, pal.accent));
         heroMusic.setElevation(6);
         heroEq = new EqualizerView(this);
         heroEq.setColors(pal.accent, pal.amber);
-        heroMusic.addView(heroEq, llp(30, 22, 0, 0));
+        heroMusic.addView(heroEq, llp(28, 20, 0, 0));
         heroMusic.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { eqDialog(); return true; } });
-        heroSong = tv("", 15, pal.text, interBold);
+        heroSong = tv("", 14, pal.text, interBold);
         heroSong.setSingleLine(true);
         heroSong.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams hsl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        hsl.leftMargin = 10;
+        hsl.leftMargin = 8;
         heroMusic.addView(heroSong, hsl);
         heroMusic.setContentDescription("Bài đang phát – chạm để mở thẻ Nhạc hoặc Radio");
         heroMusic.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flipTo(isRadioSource() ? 4 : 0); } });
         heroMusic.setVisibility(View.GONE);
-        FrameLayout.LayoutParams hml = new FrameLayout.LayoutParams(av - 10, 44, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hml.bottomMargin = 0;
-        avBox.addView(heroMusic, hml);
         // 2.1.65: hàng nút ⏮ ⏯ ⏭ + EQ ngay trên chip tên bài, hiện/ẩn cùng heroMusic (vùng bấm 44px)
         heroCtl = new LinearLayout(this);
         heroCtl.setOrientation(LinearLayout.HORIZONTAL);
@@ -2563,148 +2562,199 @@ public class HomeActivity extends Activity {
         LinearLayout.LayoutParams hel = llp(44, 44, 0, 0); hel.leftMargin = 12;
         heroCtl.addView(hEq, hel);
         heroCtl.setVisibility(View.GONE);
-        FrameLayout.LayoutParams hcl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 44, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hcl.bottomMargin = 52;
-        avBox.addView(heroCtl, hcl);
-        LinearLayout.LayoutParams alp = llp(av, av, 0, 0);
-        alp.rightMargin = port ? 26 : 40;
-        card.addView(avBox, alp);
+
+        if (!narrow) {
+            FrameLayout.LayoutParams hml = new FrameLayout.LayoutParams(av - 10, 44, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            hml.bottomMargin = 0;
+            avBox.addView(heroMusic, hml);
+            FrameLayout.LayoutParams hcl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 44, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            hcl.bottomMargin = 52;
+            avBox.addView(heroCtl, hcl);
+            LinearLayout.LayoutParams alp = llp(av, av, 0, 0);
+            alp.rightMargin = port ? 26 : 40;
+            card.addView(avBox, alp);
+        }
 
         FitColumn col = new FitColumn(this);
-        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(col, narrow
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // "Chào buổi tối, <tên>" một dòng — kèm chip VETC/ePass, đồng hồ lái liên tục, nhiệt độ và nút Điều khiển.
         LinearLayout greetRow = new LinearLayout(this);   // 2.1.79 / 2.7.0
         greetRow.setOrientation(LinearLayout.HORIZONTAL);
         greetRow.setGravity(Gravity.CENTER_VERTICAL);
-        greetingTv = tv("", 28, pal.muted2, inter);
+        if (narrow) {
+            LinearLayout.LayoutParams navLp = llp(av, av, 0, 0);
+            navLp.rightMargin = 12;
+            greetRow.addView(avBox, navLp);
+        }
+        greetingTv = tv("", narrow ? 20 : 28, pal.muted2, narrow ? interSemi : inter);
         greetingTv.setSingleLine(true);
         greetingTv.setEllipsize(TextUtils.TruncateAt.END);
         greetingTv.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { chooseRiderManual(); return true; } });
         greetRow.addView(greetingTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        etcChipTv = tv("💳 VETC", 15, pal.text, interSemi);
+        etcChipTv = tv("💳 VETC", narrow ? 13 : 15, pal.text, interSemi);
         etcChipTv.setSingleLine(true);
         etcChipTv.setGravity(Gravity.CENTER);
-        etcChipTv.setPadding(12, 6, 12, 6);
-        setBg(etcChipTv, pal.btn, 18, pal.border);
+        etcChipTv.setPadding(narrow ? 10 : 12, 4, narrow ? 10 : 12, 4);
+        setBg(etcChipTv, pal.btn, 16, pal.border);
         etcChipTv.setContentDescription("Theo dõi số dư VETC / ePass");
         etcChipTv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showEtcDialog(); } });
-        LinearLayout.LayoutParams ecl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
-        ecl.leftMargin = 8;
-        greetRow.addView(etcChipTv, ecl);
 
-        fatigueChipTv = tv("⏱ 0p", 15, pal.muted2, interSemi);
+        fatigueChipTv = tv("⏱ 0p", narrow ? 13 : 15, pal.muted2, interSemi);
         fatigueChipTv.setSingleLine(true);
         fatigueChipTv.setGravity(Gravity.CENTER);
-        fatigueChipTv.setPadding(12, 6, 12, 6);
-        setBg(fatigueChipTv, pal.btn, 18, pal.border);
+        fatigueChipTv.setPadding(narrow ? 10 : 12, 4, narrow ? 10 : 12, 4);
+        setBg(fatigueChipTv, pal.btn, 16, pal.border);
         fatigueChipTv.setContentDescription("Thời gian lái liên tục · Đổi tài xế / Tìm trạm dừng nghỉ");
         fatigueChipTv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showFatigueDialog(); } });
-        LinearLayout.LayoutParams ftl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
-        ftl.leftMargin = 8;
-        greetRow.addView(fatigueChipTv, ftl);
 
-        heroTempTv = tv("", 18, pal.text, interSemi);
+        heroTempTv = tv("", narrow ? 14 : 18, pal.text, interSemi);
         heroTempTv.setSingleLine(true);
-        heroTempTv.setPadding(14, 5, 14, 5);
+        heroTempTv.setPadding(narrow ? 10 : 14, 4, narrow ? 10 : 14, 4);
         heroTempTv.setBackground(round(pal.btn, 16, pal.border));
         heroTempTv.setVisibility(View.GONE);
-        LinearLayout.LayoutParams htl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
-        htl.leftMargin = 8;
-        greetRow.addView(heroTempTv, htl);
-        TextView ccBtn = tv(port ? "⚡" : "⚡ Điều khiển", 16, pal.accent, interBold);
+
+        TextView ccBtn = tv((port || narrow) ? "⚡" : "⚡ Điều khiển", 16, pal.accent, interBold);
         ccBtn.setSingleLine(true);
         ccBtn.setGravity(Gravity.CENTER);
-        ccBtn.setPadding(14, 6, 14, 6);
+        ccBtn.setPadding(narrow ? 12 : 14, 6, narrow ? 12 : 14, 6);
         setBg(ccBtn, pal.btn, 18, pal.border);
         ccBtn.setContentDescription("Mở Trung tâm điều khiển");
         ccBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openControlCenter(); } });
-        LinearLayout.LayoutParams ccl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
-        ccl.leftMargin = 8;
-        greetRow.addView(ccBtn, ccl);
-        col.addView(greetRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
+
+        if (narrow) {
+            LinearLayout.LayoutParams ccl = llp(46, 46, 0, 0);
+            ccl.leftMargin = 8;
+            greetRow.addView(ccBtn, ccl);
+            col.addView(greetRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
+
+            LinearLayout chipBar = new LinearLayout(this);
+            chipBar.setOrientation(LinearLayout.HORIZONTAL);
+            chipBar.setGravity(Gravity.CENTER_VERTICAL);
+            chipBar.addView(etcChipTv, llp(ViewGroup.LayoutParams.WRAP_CONTENT, 36, 0, 0));
+            LinearLayout.LayoutParams ftl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 36, 0, 0);
+            ftl.leftMargin = 8;
+            chipBar.addView(fatigueChipTv, ftl);
+            LinearLayout.LayoutParams htl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 36, 0, 0);
+            htl.leftMargin = 8;
+            chipBar.addView(heroTempTv, htl);
+            col.addView(chipBar, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0));
+        } else {
+            LinearLayout.LayoutParams ecl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
+            ecl.leftMargin = 8;
+            greetRow.addView(etcChipTv, ecl);
+            LinearLayout.LayoutParams ftl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
+            ftl.leftMargin = 8;
+            greetRow.addView(fatigueChipTv, ftl);
+            LinearLayout.LayoutParams htl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
+            htl.leftMargin = 8;
+            greetRow.addView(heroTempTv, htl);
+            LinearLayout.LayoutParams ccl = llp(ViewGroup.LayoutParams.WRAP_CONTENT, 44, 0, 0);
+            ccl.leftMargin = 8;
+            greetRow.addView(ccBtn, ccl);
+            col.addView(greetRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
+        }
         updateEtcChip();
         updateFatigueChip();
         nameTv = null;
 
-        LinearLayout timeRow = new LinearLayout(this);
-        timeRow.setOrientation(LinearLayout.HORIZONTAL);
-        timeRow.setGravity(Gravity.TOP);
-        timeTv = tv("--:--", sm != null ? sm.heroClockPx : 158, pal.text, sgBold);
+        timeTv = tv("--:--", narrow ? 92 : (sm != null ? sm.heroClockPx : 158), pal.text, sgBold);
         timeTv.setLetterSpacing(-0.03f);
         timeTv.setIncludeFontPadding(false);
         timeTv.setSingleLine(true);
-        timeRow.addView(timeTv);
-        View sep = new View(this);
-        sep.setBackgroundColor(pal.outline);
-        LinearLayout.LayoutParams slp = llp(2, 92, 0, 0);
-        slp.leftMargin = 24;
-        slp.topMargin = 18;
-        timeRow.addView(sep, slp);
-        LinearLayout dcol = new LinearLayout(this);
-        dcol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        dclp.leftMargin = 22;
-        dclp.topMargin = 14;      // ngày/thời tiết bám phía trên, chừa góc dưới phải cho nút Về nhà / Công ty
-        timeRow.addView(dcol, dclp);
-        dayTv = tv("", 27, pal.text, interBold);
+
+        dayTv = tv("", narrow ? 22 : 27, pal.text, interBold);
         dayTv.setSingleLine(true);
-        dcol.addView(dayTv);
-        dateTv = tv("", 19, pal.muted2, inter);
+        dateTv = tv("", narrow ? 16 : 19, pal.muted2, inter);
         dateTv.setMaxLines(2);                       // 2.1.11: dòng 1 dương lịch, dòng 2 âm lịch
-        dateTv.setLineSpacing(4, 1f);
+        dateTv.setLineSpacing(3, 1f);
         dateTv.setEllipsize(TextUtils.TruncateAt.END);
-        dcol.addView(dateTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0));
+
         LinearLayout wRow = new LinearLayout(this);
         wRow.setOrientation(LinearLayout.HORIZONTAL);
         wRow.setGravity(Gravity.CENTER_VERTICAL);
         weatherIcon = icon(R.drawable.ic_sun, pal.amber);
-        wRow.addView(weatherIcon, llp(22, 22, 0, 0));
-        weatherDesc = tv("", 17, pal.amber, interSemi);
+        wRow.addView(weatherIcon, llp(20, 20, 0, 0));
+        weatherDesc = tv("", narrow ? 15 : 17, pal.amber, interSemi);
         weatherDesc.setSingleLine(true);
         weatherDesc.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams wdl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         wdl.leftMargin = 8;
         wRow.addView(weatherDesc, wdl);
         wRow.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { weatherTap(); } });
-        dcol.addView(wRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0));
 
         LinearLayout wishRow = new LinearLayout(this);
         wishRow.setOrientation(LinearLayout.HORIZONTAL);
         wishRow.setGravity(Gravity.TOP);
         ImageView heart = icon(R.drawable.ic_heart, pal.heart);
-        wishRow.addView(heart, llp(22, 22, 4, 0));
+        wishRow.addView(heart, llp(18, 18, 4, 0));
         pulse(heart);
-        wishTv = tv(currentWish(), 20, pal.text, inter);
-        wishTv.setMaxLines(2);
+        wishTv = tv(currentWish(), narrow ? 15 : 20, pal.text, inter);
+        wishTv.setMaxLines(narrow ? 1 : 2);
         wishTv.setEllipsize(TextUtils.TruncateAt.END);
         wishTv.setLineSpacing(2, 1f);
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        wlp.leftMargin = 10;
+        wlp.leftMargin = 8;
         wishRow.addView(wishTv, wlp);
         wishRow.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) { nextWish(); return true; }
         });
 
-        col.addView(timeRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0));
-        // lời chúc dưới đồng hồ, tối đa 2 dòng; chừa góc phải cho 2 nút Về nhà / Công ty
-        LinearLayout.LayoutParams wrl = llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0);
-        wrl.rightMargin = 150;
-        col.addView(wishRow, wrl);
+        if (narrow) {
+            col.addView(timeTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0));
+            col.addView(dayTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0));
+            col.addView(dateTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0));
+            col.addView(wRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0));
+            col.addView(heroMusic, llp(ViewGroup.LayoutParams.MATCH_PARENT, 38, 6, 0));
+            LinearLayout.LayoutParams wrl = llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0);
+            wrl.rightMargin = 128;
+            col.addView(wishRow, wrl);
+        } else {
+            LinearLayout timeRow = new LinearLayout(this);
+            timeRow.setOrientation(LinearLayout.HORIZONTAL);
+            timeRow.setGravity(Gravity.TOP);
+            timeRow.addView(timeTv);
+            View sep = new View(this);
+            sep.setBackgroundColor(pal.outline);
+            LinearLayout.LayoutParams slp = llp(2, 92, 0, 0);
+            slp.leftMargin = 24;
+            slp.topMargin = 18;
+            timeRow.addView(sep, slp);
+            LinearLayout dcol = new LinearLayout(this);
+            dcol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            dclp.leftMargin = 22;
+            dclp.topMargin = 14;      // ngày/thời tiết bám phía trên, chừa góc dưới phải cho nút Về nhà / Công ty
+            timeRow.addView(dcol, dclp);
+            dcol.addView(dayTv);
+            dcol.addView(dateTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 2, 0));
+            dcol.addView(wRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8, 0));
+
+            col.addView(timeRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0));
+            // lời chúc dưới đồng hồ, tối đa 2 dòng; chừa góc phải cho 2 nút Về nhà / Công ty
+            LinearLayout.LayoutParams wrl = llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6, 0);
+            wrl.rightMargin = 150;
+            col.addView(wishRow, wrl);
+        }
 
         // Về nhà / Đến công ty: 2 nút tròn nhỏ xinh ở góc dưới phải thẻ
+        int qSz = narrow ? 50 : 60;
+        int qGap = narrow ? 10 : 14;
+        int qTotalW = qSz * 2 + qGap;
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
-        quick.addView(placeBtn(R.drawable.ic_home_heart, 0xFFFFB547, 0xFFFF5E7E, "Về nhà", "home"), llp(60, 60, 0, 0));
-        LinearLayout.LayoutParams qp = llp(60, 60, 0, 0);
-        qp.leftMargin = 14;
+        quick.addView(placeBtn(R.drawable.ic_home_heart, 0xFFFFB547, 0xFFFF5E7E, "Về nhà", "home"), llp(qSz, qSz, 0, 0));
+        LinearLayout.LayoutParams qp = llp(qSz, qSz, 0, 0);
+        qp.leftMargin = qGap;
         quick.addView(workBtn(), qp);
         // 2.1.5: khung rộng hơn nút 18px mỗi phía để bóng đổ không bị cắt thành viền vuông
         quick.setPadding(18, 18, 18, 18);
         quick.setClipToPadding(false);
         quick.setClipChildren(false);
-        stage.addView(quick, at(x + w - 24 - 134 - 18, y + h - 22 - 60 - 18, 134 + 36, 60 + 36));
+        stage.addView(quick, at(x + w - (narrow ? 16 : 24) - qTotalW - 18, y + h - (narrow ? 14 : 22) - qSz - 18, qTotalW + 36, qSz + 36));
     }
 
     private LinearLayout heroMusic, heroCtl;
@@ -3470,6 +3520,12 @@ public class HomeActivity extends Activity {
     private LinearLayout navBanner;
     private ImageView navIcon;
     private TextView navTitle, navText;
+    // 3.0.0: HUD nổi ngay trên Bản đồ 3D (thanh cảnh báo camera/biển đỏ trên cùng + biển giới hạn & tốc độ góc trái dưới)
+    private LinearLayout mapAlertBanner, mapSpeedHud;
+    private TrafficSign mapAlertSign;
+    private TextView mapAlertTitle, mapAlertDist;
+    private FrameLayout mapLimitSign;
+    private TextView mapLimitTv, mapSpeedTv, mapSpeedUnitTv;
     private final View[] segBtns = new View[5];
     private final ImageView[] segIcons = new ImageView[5];
     private android.webkit.WebView mapWeb, ytWeb;
@@ -3479,6 +3535,7 @@ public class HomeActivity extends Activity {
     private ScreenLayout.Metrics sm;
     private boolean flatStyle() { return prefs != null && prefs.getBoolean("ui_flat", false); }
     private boolean compactMode() { return prefs != null && prefs.getBoolean("ui_compact", false); }
+    private boolean portraitSplitMode() { return prefs == null || prefs.getBoolean("portrait_split", true); }
     private boolean isPortrait() { return sm != null && sm.portrait; }
     private boolean railBottom() { return sm != null && sm.railBottom; }
     int cardR() { return flatStyle() ? 6 : CARD_R; }
@@ -3616,6 +3673,67 @@ public class HomeActivity extends Activity {
         bl.leftMargin = 20; bl.topMargin = 20; bl.rightMargin = 200;
         mapFace.addView(navBanner, bl);
 
+        // 3.0.0: Thanh cảnh báo camera / biển báo nổi phía trên Bản đồ 3D (chừa 56px bên phải cho nút +/−/3D/🧭/◎)
+        mapAlertBanner = new LinearLayout(this);
+        mapAlertBanner.setOrientation(LinearLayout.HORIZONTAL);
+        mapAlertBanner.setGravity(Gravity.CENTER_VERTICAL);
+        mapAlertBanner.setPadding(12, 8, 14, 8);
+        setBg(mapAlertBanner, isDay ? 0xEA2B0B10 : 0xDC2A0A0E, 18, 0xFFEF4444);
+        mapAlertBanner.setElevation(8);
+        mapAlertSign = new TrafficSign(this);
+        mapAlertBanner.addView(mapAlertSign, llp(42, 42, 0, 0));
+        mapAlertTitle = tv("", 18, 0xFFFFFFFF, interBold);
+        mapAlertTitle.setSingleLine(true);
+        mapAlertTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams mtlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mtlp.leftMargin = 10;
+        mapAlertBanner.addView(mapAlertTitle, mtlp);
+        mapAlertDist = tv("", 18, 0xFFFF7A7A, sgBold);
+        mapAlertDist.setSingleLine(true);
+        LinearLayout.LayoutParams mdlp = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
+        mdlp.leftMargin = 10;
+        mapAlertBanner.addView(mapAlertDist, mdlp);
+        mapAlertBanner.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showVetcSpeedDialog(); }
+        });
+        mapAlertBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams abl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        abl.leftMargin = 12; abl.topMargin = 12; abl.rightMargin = 58;
+        mapFace.addView(mapAlertBanner, abl);
+
+        // 3.0.0: Cụm biển tốc độ giới hạn + tốc độ xe trực tiếp góc dưới trái ngay trên Bản đồ 3D
+        mapSpeedHud = new LinearLayout(this);
+        mapSpeedHud.setOrientation(LinearLayout.HORIZONTAL);
+        mapSpeedHud.setGravity(Gravity.CENTER_VERTICAL);
+        mapSpeedHud.setPadding(10, 8, 16, 8);
+        setBg(mapSpeedHud, isDay ? 0xE6FFFFFF : 0xD60B111A, 22, isDay ? pal.border : 0x44FFFFFF);
+        mapSpeedHud.setElevation(8);
+        mapLimitSign = new FrameLayout(this);
+        mapLimitTv = tv("--", 24, 0xFF111111, sgBold);
+        mapLimitTv.setGravity(Gravity.CENTER);
+        mapLimitSign.addView(mapLimitTv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mapLimitSign.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mslp = llp(56, 56, 0, 0);
+        mslp.rightMargin = 10;
+        mapSpeedHud.addView(mapLimitSign, mslp);
+        LinearLayout spdCol = new LinearLayout(this);
+        spdCol.setOrientation(LinearLayout.VERTICAL);
+        spdCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        mapSpeedTv = tv("0", 32, isDay ? 0xFF0F1722 : 0xFFFFFFFF, sgBold);
+        mapSpeedTv.setIncludeFontPadding(false);
+        mapSpeedTv.setSingleLine(true);
+        spdCol.addView(mapSpeedTv);
+        mapSpeedUnitTv = tv("km/h", 11, isDay ? pal.muted : 0xB8FFFFFF, interSemi);
+        mapSpeedUnitTv.setSingleLine(true);
+        spdCol.addView(mapSpeedUnitTv);
+        mapSpeedHud.addView(spdCol, llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0));
+        mapSpeedHud.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showVetcSpeedDialog(); }
+        });
+        FrameLayout.LayoutParams shlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT);
+        shlp.leftMargin = 14; shlp.bottomMargin = 84;
+        mapFace.addView(mapSpeedHud, shlp);
+
         // 2.1.42 / 2.9.1: hàng chip chọn app bản đồ đặt trong HorizontalScrollView để không bị ép xuống dòng trên màn dọc
         taskChipsScroll = new android.widget.HorizontalScrollView(this);
         taskChipsScroll.setHorizontalScrollBarEnabled(false);
@@ -3629,7 +3747,59 @@ public class HomeActivity extends Activity {
         mapEmb.face = mapFace;
         buildBar(mapEmb);
         updateTaskChips();
+        updateMapHud();
         if (mapEmb.active()) attachEmbed(mapEmb);
+    }
+
+    /** 3.0.0: Cập nhật thanh cảnh báo camera/biển đỏ & cụm tốc độ trực tiếp trên thẻ Bản đồ 3D. */
+    private void updateMapHud() {
+        boolean emb = mapEmb != null && mapEmb.active();
+        long now = SystemClock.elapsedRealtime();
+        boolean warnOn = prefs == null || prefs.getBoolean("speed_warn", true);
+
+        if (mapSpeedHud != null) {
+            if (emb) {
+                mapSpeedHud.setVisibility(View.GONE);
+            } else {
+                mapSpeedHud.setVisibility(View.VISIBLE);
+                int spd = currentSpeedRounded(now);
+                int lim = roadLimit();
+                boolean moving = lastMovingAt > 0 && now - lastMovingAt < 20000 && now - lastFixAt < 20000;
+                int warnLvl = speedWarnLevel(moving);
+                if (mapSpeedTv != null) {
+                    mapSpeedTv.setText(String.valueOf(spd));
+                    mapSpeedTv.setTextColor(warnLvl == 2 ? 0xFFFF453A : warnLvl == 1 ? 0xFFFFC107 : (isDay ? 0xFF0F1722 : 0xFFFFFFFF));
+                }
+                if (mapLimitSign != null && mapLimitTv != null) {
+                    if (lim > 0) {
+                        mapLimitSign.setVisibility(View.VISIBLE);
+                        applyLimitSignStyle(mapLimitSign, mapLimitTv, lim, 6);
+                    } else {
+                        mapLimitSign.setVisibility(View.GONE);
+                    }
+                }
+            }
+        }
+
+        if (mapAlertBanner != null) {
+            boolean navShown = navBanner != null && navBanner.getVisibility() == View.VISIBLE;
+            boolean fresh = roadUpcomingAt > 0 && now - roadUpcomingAt < 120000;
+            List<RoadAlerts.Alert> top = (!emb && !navShown && warnOn && fresh)
+                    ? RoadAlerts.pick(roadAlertsNow, 1, 2000, navActive) : null;
+            if (top != null && !top.isEmpty()) {
+                RoadAlerts.Alert a = top.get(0);
+                if (mapAlertSign != null) {
+                    mapAlertSign.set(a.type, a.limit);
+                    mapAlertSign.setPulse(a.camera() && a.dist <= 300);
+                }
+                if (mapAlertTitle != null) mapAlertTitle.setText(RoadAlerts.labelOf(a.type, a.limit));
+                if (mapAlertDist != null) mapAlertDist.setText(RoadAlerts.distText(a.dist));
+                mapAlertBanner.setVisibility(View.VISIBLE);
+            } else {
+                if (mapAlertSign != null) mapAlertSign.setPulse(false);
+                mapAlertBanner.setVisibility(View.GONE);
+            }
+        }
     }
 
     // ───────────────────── TaskView: app thật chạy trong thẻ (2.1.42 → 2.1.44) ─────────────────────
@@ -4003,7 +4173,7 @@ public class HomeActivity extends Activity {
         if (taskChipsScroll != null) taskChipsScroll.setVisibility(emb ? View.GONE : View.VISIBLE);
         taskChips.setVisibility(emb ? View.GONE : View.VISIBLE);
         final HomeMapConfig.Option active = selectedHomeMap();
-        View web = pill(R.drawable.ic_map, "OpenStreetMap", !emb && !active.isExternalApp());
+        View web = pill(R.drawable.ic_map, "Bản đồ 3D", !emb && !active.isExternalApp());
         web.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 saveHomeMapPref(HomeMapConfig.PROVIDER_OSM, "");
@@ -4037,6 +4207,7 @@ public class HomeActivity extends Activity {
             lp.leftMargin = 12;
             taskChips.addView(open, lp);
         }
+        updateMapHud();
     }
 
     /** Mặt YouTube: đang nhúng → ẩn WebView/khoá; không nhúng → WebView cũ + nút "Mở app YouTube" (nếu bật TaskView). */
@@ -4442,7 +4613,12 @@ public class HomeActivity extends Activity {
         mapWeb = newWeb();
         if (mapWeb == null) return;
         try {
-            mapWeb.getSettings().setUserAgentString("VcarLauncher/2.9 (Android; +https://github.com/vinh0408/Vcar-launcher)");
+            android.webkit.WebSettings ws = mapWeb.getSettings();
+            ws.setUserAgentString("VcarLauncher/3.0 (Android; +https://github.com/vinh0408/Vcar-launcher)");
+            if (Build.VERSION.SDK_INT >= 21) {
+                ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            }
+            mapWeb.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         } catch (Throwable ignored) { }
         mapWeb.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override
@@ -4456,6 +4632,7 @@ public class HomeActivity extends Activity {
             public boolean shouldOverrideUrlLoading(android.webkit.WebView v, String url) {
                 if (url.startsWith("about:") || url.contains("output=embed")
                         || url.contains("vcar-launcher.local") || url.contains("openstreetmap.org")
+                        || url.contains("openfreemap.org") || url.contains("unpkg.com")
                         || url.contains("google.com")) return false;
                 startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 return true;
@@ -4507,7 +4684,7 @@ public class HomeActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }
-        String key = "osm2|" + isDay + "|" + pal.accent;
+        String key = "osm3d|" + isDay + "|" + pal.accent;
         if (!force && key.equals(loadedMapKey)) {
             pushOsmPosition();
             loadedLat = mapLat; loadedLon = mapLon;
@@ -4557,6 +4734,7 @@ public class HomeActivity extends Activity {
                 navBanner.setVisibility(View.GONE);
             }
         }
+        updateMapHud();
         if (tripTitle != null) {
             if (n != null) {
                 tripTitle.setText(n.title.length() > 0 ? n.title : "Đang dẫn đường");
@@ -7866,6 +8044,7 @@ public class HomeActivity extends Activity {
         }
         roadShowing = !pick.isEmpty();
         applyRightCol();
+        updateMapHud();
     }
 
     // ---- Biển phụ đang hiệu lực (tối đa 3 biển cạnh biển tốc độ)
@@ -10495,6 +10674,7 @@ public class HomeActivity extends Activity {
         updateFuelChip();   // 2.1.79
         updateViewerSpeedUi(now, show, v);
         updateFocusOverlay();
+        updateMapHud();
     }
 
     /** Hàm dùng chung để tô biển giới hạn tốc độ (Home & màn ảnh toàn màn hình). */
@@ -13749,6 +13929,11 @@ public class HomeActivity extends Activity {
                 compactMode() ? "Đang bật · thanh menu và khoảng trống gọn hơn" : "Tắt · bố cục tiêu chuẩn cho màn rộng",
                 compactMode(), new Runnable() {
             public void run() { prefs.edit().putBoolean("ui_compact", !compactMode()).apply(); build(); }
+        });
+        toggleRow(s, R.drawable.ic_map, 0xFF22C55E, "Bố cục 2 cột màn dọc (Bản đồ 3D)",
+                portraitSplitMode() ? "Đang bật · cột phải là Bản đồ 3D cao toàn màn như buồng lái" : "Tắt · xếp các thẻ từ trên xuống",
+                portraitSplitMode(), new Runnable() {
+            public void run() { prefs.edit().putBoolean("portrait_split", !portraitSplitMode()).apply(); build(); }
         });
         toggleRow(s, R.drawable.ic_grid, 0xFF8B7CF6, "Kiểu giao diện phẳng",
                 flatStyle() ? "Đang bật · bo góc vuông gọn gàng" : "Tắt · bo góc mềm kiểu CarPlay",

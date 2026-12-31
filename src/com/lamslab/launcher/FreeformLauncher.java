@@ -122,9 +122,7 @@ final class FreeformLauncher {
         }
 
         Intent ffIntent = new Intent(intent);
-        ffIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
-                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        ffIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchBounds(bounds);

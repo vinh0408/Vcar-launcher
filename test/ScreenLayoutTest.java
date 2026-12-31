@@ -28,6 +28,17 @@ public class ScreenLayoutTest {
         ScreenLayout.HomeBoxes hbNoAlb = ScreenLayout.computeHome(ev, false, false);
         check(hbNoAlb.album == null && hbNoAlb.speed.w == ev.contentW, "portrait speed expands full width when album hidden");
 
+        // 1b. Ford Everest Portrait 2-Column Cockpit layout (tall right-side 3D map)
+        ScreenLayout.HomeBoxes hbSplit = ScreenLayout.computeHome(ev, true, false, true);
+        check(hbSplit.music.x > hbSplit.hero.x + hbSplit.hero.w, "portrait 2-col puts 3D map in right column");
+        check(hbSplit.music.h > 900 && hbSplit.music.w > hbSplit.hero.w, "portrait 2-col right map is tall and wider than left column");
+        check(hbSplit.apps.w == ev.contentW && hbSplit.apps.y > hbSplit.music.y, "portrait 2-col apps bar spans full width below columns");
+        check(hbSplit.album != null && hbSplit.album.y + hbSplit.album.h <= hbSplit.apps.y, "portrait 2-col left column fits above apps bar");
+        check(hbSplit.apps.y + hbSplit.apps.h <= ev.designH - ev.railSize, "portrait 2-col does not overlap bottom rail");
+
+        ScreenLayout.HomeBoxes hbSplitNoAlb = ScreenLayout.computeHome(ev, false, false, true);
+        check(hbSplitNoAlb.album == null && hbSplitNoAlb.speed.y + hbSplitNoAlb.speed.h <= hbSplitNoAlb.apps.y, "portrait 2-col without album expands speed cleanly");
+
         // 2. Narrow vertical (720x1280)
         ScreenLayout.Metrics v916 = ScreenLayout.compute(720, 1280, false);
         check(v916.portrait && v916.railBottom && v916.designW == 1080, "720x1280 portrait metrics");

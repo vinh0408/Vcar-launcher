@@ -54,6 +54,12 @@ public class RoadAlertsTest {
         eq(ol.invoke(null, 49, 40, 5), 1, "lim40 v49 yellow");
         eq(ol.invoke(null, 58, 50, 5), 2, "lim50 v58 red");
 
+        Method lo = c.getDeclaredMethod("labelOf", int.class, int.class); lo.setAccessible(true);
+        eq(lo.invoke(null, 5, 0), "Camera đèn đỏ", "labelOf CAM_TRAFFIC");
+        eq(lo.invoke(null, 2, 60), "Camera tốc độ 60 km/h", "labelOf CAM_SPEED with limit");
+        eq(lo.invoke(null, 8, 0), "Khu đông dân cư", "labelOf RES_IN");
+        eq(lo.invoke(null, 20, 0), "Trạm thu phí", "labelOf TOLL");
+
         System.out.println(fail == 0 ? "RoadAlertsTest OK" : "RoadAlertsTest FAIL " + fail);
         if (fail > 0) System.exit(1);
     }

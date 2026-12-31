@@ -81,5 +81,38 @@ final class RoadAlerts {
         return String.format(Locale.US, "%.1f km", m / 1000f).replace('.', ',');
     }
 
+    /** Tên ngắn gọn tiếng Việt cho thanh cảnh báo nổi trên bản đồ 3D. */
+    static String labelOf(int type, int limit) {
+        switch (type) {
+            case CAM_SPEED: return limit > 0 ? "Camera tốc độ " + limit + " km/h" : "Camera bắn tốc độ";
+            case CAM_PENALTY: return "Camera phạt nguội";
+            case CAM_AI: return "Camera AI giám sát";
+            case CAM_TRAFFIC: return "Camera đèn đỏ";
+            case SPEED: return limit > 0 ? "Giới hạn " + limit + " km/h" : "Biển tốc độ";
+            case CHECKPOINT: return limit > 0 ? "Điểm kiểm tra " + limit + " km/h" : "Trạm kiểm tra";
+            case NO_PASS: return "Cấm vượt";
+            case END_NO_PASS: return "Hết cấm vượt";
+            case RES_IN: return "Khu đông dân cư";
+            case RES_OUT: return "Ra khu đông dân cư";
+            case NO_ENTRY: return "Cấm đi ngược chiều";
+            case NO_LEFT: return "Cấm rẽ trái";
+            case NO_RIGHT: return "Cấm rẽ phải";
+            case NO_UTURN: return "Cấm quay đầu";
+            case NO_LEFT_RIGHT: return "Cấm rẽ trái / phải";
+            case ONLY_STRAIGHT: return "Chỉ đi thẳng";
+            case ONLY_LEFT: return "Chỉ rẽ trái";
+            case ONLY_RIGHT: return "Chỉ rẽ phải";
+            case RAILWAY: return "Giao nhau đường sắt";
+            case TUNNEL: return "Sắp vào hầm";
+            case TOLL: return "Trạm thu phí";
+            case SLOW: return "Đi chậm";
+            case LIGHT: return "Đèn giao thông";
+            case NO_PARK: case NO_PARK_ODD: case NO_PARK_EVEN: return "Cấm đỗ xe";
+            case NO_STOP_PARK: return "Cấm dừng và đỗ";
+            case REST_AREA: return "Trạm dừng nghỉ";
+            default: return "Cảnh báo giao thông";
+        }
+    }
+
     private RoadAlerts() { }
 }
