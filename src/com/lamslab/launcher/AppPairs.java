@@ -34,6 +34,7 @@ public final class AppPairs {
     /** Danh sách cụm mặc định gợi ý khi người dùng chưa tùy biến. */
     public static List<Pair> defaults() {
         List<Pair> out = new ArrayList<Pair>();
+        out.add(new Pair("Cốc Cốc + YouTube", HomeMapConfig.PKG_COCCOC_MAPS, "com.google.android.youtube", DriveLayout.LAYOUT_2_1));
         out.add(new Pair("Maps + VETC", "com.google.android.apps.maps", "com.vetc.customer", DriveLayout.LAYOUT_HALF));
         out.add(new Pair("Waze + VETC", "com.waze", "com.vetc.customer", DriveLayout.LAYOUT_HALF));
         out.add(new Pair("Vietmap + YouTube", "vn.vietmap.live", "com.google.android.youtube", DriveLayout.LAYOUT_2_1));

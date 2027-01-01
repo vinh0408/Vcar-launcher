@@ -33,6 +33,7 @@ public class KeyService extends AccessibilityService {
     static volatile VetcWindowHook vetcHook;
     static volatile boolean vetcReadEnabled;
     static volatile boolean vietmapReadEnabled;
+    static volatile boolean coccocReadEnabled;
 
     private long lastVetcScanAt;
     private static final long VETC_SCAN_INTERVAL_MS = 400L;
@@ -41,6 +42,7 @@ public class KeyService extends AccessibilityService {
 
     private static boolean isPackageAllowedForWindowRead(String pkg) {
         if (pkg == null || pkg.length() == 0) return false;
+        if (coccocReadEnabled && VetcRoadParser.isCocCocMapsPackage(pkg)) return true;
         if (vietmapReadEnabled && VetcRoadParser.isVietmapPackage(pkg)) return true;
         if (vetcReadEnabled && VetcRoadParser.isVetcPackage(pkg)) return true;
         return false;
@@ -59,7 +61,7 @@ public class KeyService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if ((!vetcReadEnabled && !vietmapReadEnabled) || event == null) return;
+        if ((!vetcReadEnabled && !vietmapReadEnabled && !coccocReadEnabled) || event == null) return;
         VetcWindowHook vh = vetcHook;
         if (vh == null) return;
 

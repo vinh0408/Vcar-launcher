@@ -16,9 +16,10 @@ public final class CompositeRoadSource implements RoadSource {
     public static final String PREF_VETC_SPEED_MODE = "vetc_speed_mode";         // 0=Ưu tiên ngoài + OSM, 1=Chỉ OSM
     public static final String PREF_VETC_SPEED_ON = "vetc_speed_on";             // bật đọc từ VETC (mặc định true)
     public static final String PREF_VIETMAP_SPEED_ON = "vietmap_speed_on";       // bật đọc từ Vietmap (mặc định false - tuỳ chọn)
+    public static final String PREF_COCCOC_SPEED_ON = "coccoc_speed_on";         // bật đọc từ Cốc Cốc Maps (mặc định false - tuỳ chọn)
     public static final String PREF_VETC_READ_WINDOW = "vetc_read_window";       // đọc bong bóng nổi qua Trợ năng
     public static final String PREF_VETC_MUTE_DUP_VOICE = "vetc_mute_dup_voice"; // tắt giọng báo tốc độ trùng khi app ngoài đang chạy
-    public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC
+    public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC, 3=Cốc Cốc
 
     public static final int MODE_VETC_FIRST = 0;
     public static final int MODE_OSM_ONLY = 1;
@@ -27,7 +28,8 @@ public final class CompositeRoadSource implements RoadSource {
     public static final int AUTOSTART_OFF = 0;
     public static final int AUTOSTART_VIETMAP = 1;
     public static final int AUTOSTART_VETC = 2;
-    public static final String[] AUTOSTART_LABELS = {"Tắt", "Vietmap", "VETC"};
+    public static final int AUTOSTART_COCCOC = 3;
+    public static final String[] AUTOSTART_LABELS = {"Tắt", "Vietmap", "VETC", "Cốc Cốc"};
 
     /** Thời gian giữ hiệu lực dữ liệu ngoài sau lần cập nhật gần nhất (30 giây). */
     public static final long VETC_TTL_MS = 30000L;
@@ -36,10 +38,11 @@ public final class CompositeRoadSource implements RoadSource {
     private volatile boolean externalMasterEnabled;
     private volatile boolean vetcAllowed = true;
     private volatile boolean vietmapAllowed = false;
+    private volatile boolean coccocAllowed = false;
 
     private volatile Snapshot extSnap = Snapshot.EMPTY;
     private volatile long extUpdatedAtMs;
-    private volatile String extSourceName = "";   // "Vietmap" hoặc "VETC"
+    private volatile String extSourceName = "";   // "Cốc Cốc Maps", "Vietmap" hoặc "VETC"
     private volatile String extChannel = "";      // "Thông báo" hoặc "Bong bóng nổi"
     private volatile Runnable listener;
 
@@ -54,17 +57,24 @@ public final class CompositeRoadSource implements RoadSource {
     }
 
     public static int normalizeAutostart(int v) {
-        return v >= AUTOSTART_OFF && v <= AUTOSTART_VETC ? v : AUTOSTART_OFF;
+        return v >= AUTOSTART_OFF && v <= AUTOSTART_COCCOC ? v : AUTOSTART_OFF;
     }
 
-    /** Cấu hình công tắc tổng + công tắc riêng cho VETC và Vietmap. */
+    /** Tương thích ngược 3 tham số: cấu hình công tắc tổng + VETC + Vietmap. */
     public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap) {
+        configureExternal(masterEnabled, allowVetc, allowVietmap, coccocAllowed);
+    }
+
+    /** Cấu hình công tắc tổng + công tắc riêng cho VETC, Vietmap và Cốc Cốc Maps. */
+    public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap, boolean allowCocCoc) {
         this.externalMasterEnabled = masterEnabled;
         this.vetcAllowed = allowVetc;
         this.vietmapAllowed = allowVietmap;
+        this.coccocAllowed = allowCocCoc;
         if (!masterEnabled
                 || ("VETC".equals(extSourceName) && !allowVetc)
-                || ("Vietmap".equals(extSourceName) && !allowVietmap)) {
+                || ("Vietmap".equals(extSourceName) && !allowVietmap)
+                || ("Cốc Cốc Maps".equals(extSourceName) && !allowCocCoc)) {
             clearExternal();
         } else {
             notifyListener();
@@ -73,7 +83,7 @@ public final class CompositeRoadSource implements RoadSource {
 
     /** Tương thích ngược với v2.8.0: bật/tắt công tắc tổng nguồn ngoài. */
     public void setVetcEnabled(boolean enabled) {
-        configureExternal(enabled, vetcAllowed, vietmapAllowed);
+        configureExternal(enabled, vetcAllowed, vietmapAllowed, coccocAllowed);
     }
 
     public boolean isVetcEnabled() {
@@ -84,8 +94,13 @@ public final class CompositeRoadSource implements RoadSource {
         return externalMasterEnabled && vietmapAllowed;
     }
 
+    public boolean isCocCocEnabled() {
+        return externalMasterEnabled && coccocAllowed;
+    }
+
     public boolean isSourceAllowed(String sourceName) {
         if (!externalMasterEnabled) return false;
+        if ("Cốc Cốc Maps".equals(sourceName)) return coccocAllowed;
         if ("Vietmap".equals(sourceName)) return vietmapAllowed;
         if ("VETC".equals(sourceName)) return vetcAllowed;
         return false;
@@ -167,7 +182,7 @@ public final class CompositeRoadSource implements RoadSource {
 
     @Override
     public boolean isEnabled() {
-        return (externalMasterEnabled && (vetcAllowed || vietmapAllowed))
+        return (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed))
                 || (fallback != null && fallback.isEnabled());
     }
 
@@ -229,9 +244,11 @@ public final class CompositeRoadSource implements RoadSource {
             if (extChannel.length() > 0) sb.append(" (").append(extChannel).append(")");
             if (extSnap.speedLimit > 0) sb.append(" · ").append(extSnap.speedLimit).append(" km/h");
             if (!extSnap.upcoming.isEmpty()) sb.append(" · ").append(extSnap.upcoming.size()).append(" biển sắp tới");
-        } else if (externalMasterEnabled && (vetcAllowed || vietmapAllowed)) {
-            String activeList = (vietmapAllowed && vetcAllowed) ? "Vietmap / VETC"
-                    : (vietmapAllowed ? "Vietmap" : "VETC");
+        } else if (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed)) {
+            StringBuilder activeList = new StringBuilder();
+            if (coccocAllowed) activeList.append("Cốc Cốc Maps");
+            if (vietmapAllowed) { if (activeList.length() > 0) activeList.append(" / "); activeList.append("Vietmap"); }
+            if (vetcAllowed) { if (activeList.length() > 0) activeList.append(" / "); activeList.append("VETC"); }
             sb.append("Đang chờ tín hiệu từ ").append(activeList)
               .append(" (mở app chạy nền / bong bóng nổi rồi bấm Home)");
         } else {

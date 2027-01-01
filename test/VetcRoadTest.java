@@ -113,9 +113,11 @@ public class VetcRoadTest {
         comp.setVetcEnabled(false);
         ok(!comp.isVetcActive(51000L) && "OSM".equals(comp.name()), "tắt VETC trả ngay về OSM");
 
-        // 8. Hỗ trợ Vietmap (Live / S2 / S1) dạng tuỳ chọn (mặc định tắt)
+        // 8. Hỗ trợ Vietmap (Live / S2) dạng tuỳ chọn (mặc định tắt), bỏ Vietmap S1
         ok(VetcRoadParser.isVietmapPackage("vn.vietmap.live"), "nhận diện Vietmap Live");
         ok(VetcRoadParser.isVietmapPackage("com.vietmap.s2"), "nhận diện Vietmap S2");
+        ok(!VetcRoadParser.isVietmapPackage("vn.vietmap.s1"), "không nhận Vietmap S1");
+        ok(!VetcRoadParser.isVietmapPackage("com.vietmap.vietmaps1"), "không nhận com.vietmap.vietmaps1");
         ok("Vietmap".equals(VetcRoadParser.sourceLabelForPackage("vn.vietmap.live")), "nhãn nguồn Vietmap");
         ok("VETC".equals(VetcRoadParser.sourceLabelForPackage("com.vetc.customer")), "nhãn nguồn VETC");
 
@@ -125,19 +127,40 @@ public class VetcRoadTest {
         ok(vmNotif != null && !vmNotif.upcoming.isEmpty() && vmNotif.upcoming.get(0).dist == 250, "đọc camera đèn đỏ 250m từ Vietmap Live");
 
         // Mặc định vietmapAllowed=false -> bỏ qua tín hiệu Vietmap dù nguồn tổng đang bật
-        comp.configureExternal(true, true, false);
+        comp.configureExternal(true, true, false, false);
         comp.pushExternalSnapshot("Vietmap", vmNotif, "Bong bóng nổi", 61000L);
         ok(!comp.isExternalActive(62000L) && "OSM".equals(comp.name()), "mặc định tắt Vietmap sẽ bỏ qua tín hiệu Vietmap");
 
         // Khi người dùng chủ động bật tuỳ chọn Vietmap -> nhận tín hiệu và đổi nhãn thành Vietmap
-        comp.configureExternal(true, true, true);
+        comp.configureExternal(true, true, true, false);
         comp.pushExternalSnapshot("Vietmap", vmNotif, "Bong bóng nổi", 63000L);
         ok(comp.isExternalActive(64000L) && "Vietmap".equals(comp.name()), "khi bật tuỳ chọn Vietmap sẽ đổi nhãn nguồn sang Vietmap");
         ok(comp.currentAt(64000L).speedLimit == 60 && "Đường Láng".equals(comp.currentAt(64000L).roadName), "Vietmap ưu tiên tốc độ 60 và giữ tên đường OSM");
 
+        // 9. Hỗ trợ Cốc Cốc Maps (vn.tasco.app_tasco_maps) dạng tuỳ chọn (mặc định tắt)
+        ok(VetcRoadParser.isCocCocMapsPackage("vn.tasco.app_tasco_maps"), "nhận diện Cốc Cốc Maps");
+        ok(!VetcRoadParser.isCocCocMapsPackage("com.coccoc.trinhduyet"), "không nhận nhầm trình duyệt Cốc Cốc");
+        ok(VetcRoadParser.isSupportedExternalPackage("vn.tasco.app_tasco_maps"), "Cốc Cốc Maps là nguồn ngoài hợp lệ");
+        ok("Cốc Cốc Maps".equals(VetcRoadParser.sourceLabelForPackage("vn.tasco.app_tasco_maps")), "nhãn nguồn Cốc Cốc Maps");
+
+        RoadSource.Snapshot ccNotif = VetcRoadParser.parseNotification(
+                "vn.tasco.app_tasco_maps", "Cốc Cốc Maps", "Giới hạn 70 km/h · Phía trước có camera phạt nguội 350m", "", 70000L);
+        ok(ccNotif != null && ccNotif.speedLimit == 70, "đọc giới hạn 70 km/h từ Cốc Cốc Maps");
+        ok(ccNotif != null && !ccNotif.upcoming.isEmpty() && ccNotif.upcoming.get(0).dist == 350, "đọc camera phạt nguội 350m từ Cốc Cốc Maps");
+
+        comp.configureExternal(true, true, false, false);
+        comp.pushExternalSnapshot("Cốc Cốc Maps", ccNotif, "Thông báo", 71000L);
+        ok(!comp.isExternalActive(72000L) && "OSM".equals(comp.name()), "mặc định tắt Cốc Cốc Maps sẽ bỏ qua tín hiệu");
+
+        comp.configureExternal(true, true, false, true);
+        comp.pushExternalSnapshot("Cốc Cốc Maps", ccNotif, "Thông báo", 73000L);
+        ok(comp.isExternalActive(74000L) && "Cốc Cốc Maps".equals(comp.name()), "khi bật tuỳ chọn Cốc Cốc Maps sẽ đổi nhãn nguồn sang Cốc Cốc Maps");
+        ok(comp.currentAt(74000L).speedLimit == 70 && "Đường Láng".equals(comp.currentAt(74000L).roadName), "Cốc Cốc Maps ưu tiên tốc độ 70 và giữ tên đường OSM");
+
         // Chuẩn hoá tuỳ chọn tự chạy ngầm khi nổ máy
         ok(CompositeRoadSource.normalizeAutostart(99) == CompositeRoadSource.AUTOSTART_OFF, "giá trị lạ về Tắt");
         ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_VIETMAP) == CompositeRoadSource.AUTOSTART_VIETMAP, "giữ tuỳ chọn Vietmap");
+        ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_COCCOC) == CompositeRoadSource.AUTOSTART_COCCOC, "giữ tuỳ chọn Cốc Cốc Maps");
 
         System.out.println("VetcRoadTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);

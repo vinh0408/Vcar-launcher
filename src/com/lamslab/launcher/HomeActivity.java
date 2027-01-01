@@ -520,6 +520,7 @@ public class HomeActivity extends Activity {
         KeyService.vetcHook = null;
         KeyService.vetcReadEnabled = false;
         KeyService.vietmapReadEnabled = false;
+        KeyService.coccocReadEnabled = false;
         if (roadSource != null) { roadSource.setListener(null); roadSource.close(); roadSource = null; }
         compositeRoad = null;
         stopLocation();
@@ -3815,7 +3816,7 @@ public class HomeActivity extends Activity {
         return isInstalled(p) ? p : YT_PKG;
     }
 
-    /** Tập hợp app đã cài dùng để nhận diện Waze Mod, Vietmap (Live/S2/S1), Google Maps. */
+    /** Tập hợp app đã cài dùng để nhận diện Cốc Cốc Maps, Waze Mod, Vietmap (Live/S2), Google Maps. */
     private List<HomeMapConfig.InstalledApp> mapCandidates() {
         java.util.LinkedHashMap<String, HomeMapConfig.InstalledApp> byPkg = new java.util.LinkedHashMap<String, HomeMapConfig.InstalledApp>();
         if (allApps != null) {
@@ -3828,6 +3829,7 @@ public class HomeActivity extends Activity {
         }
         // Bổ sung các package quen thuộc ngay cả khi loadApps() nền chưa chạy xong lúc khởi động
         ArrayList<String> probe = new ArrayList<String>();
+        probe.add(HomeMapConfig.PKG_COCCOC_MAPS);
         probe.add(HomeMapConfig.PKG_WAZE);
         for (int i = 0; i < HomeMapConfig.VIETMAP_KNOWN_PKGS.length; i++) probe.add(HomeMapConfig.VIETMAP_KNOWN_PKGS[i]);
         probe.add(HomeMapConfig.PKG_GMAPS);
@@ -3978,7 +3980,7 @@ public class HomeActivity extends Activity {
             box.addView(item, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
         }
 
-        TextView hint = tv("Waze Mod và Vietmap tự hiện khi đã cài trên máy. Hỗ trợ nhúng qua Root, ADB (adb tcpip 5555), hoặc Cửa sổ nổi Freeform (không cần Root).",
+        TextView hint = tv("Cốc Cốc Maps, Waze Mod và Vietmap (Live / S2) tự hiện khi đã cài trên máy. Hỗ trợ nhúng qua AOSP-PiP, Root, ADB (adb tcpip 5555), hoặc Cửa sổ nổi Freeform.",
                 14, pal.muted, inter);
         box.addView(hint, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 14, 4));
 
@@ -5166,7 +5168,7 @@ public class HomeActivity extends Activity {
         launch(found);
     }
 
-    /** Tìm app Vietmap đã cài trên máy (ưu tiên Vietmap Live → S2 → S1). */
+    /** Tìm app Vietmap đã cài trên máy (ưu tiên Vietmap Live → S2). */
     private AppEntry findVietmapApp() {
         for (String pk : HomeMapConfig.VIETMAP_KNOWN_PKGS) {
             AppEntry a = findApp(pk);
@@ -5174,39 +5176,70 @@ public class HomeActivity extends Activity {
         }
         if (allApps != null) {
             for (AppEntry a : allApps) {
-                String low = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
-                if (low.contains("vietmap")) return a;
+                if (HomeMapConfig.isVietmapNavApp(a.pkg, a.label)) return a;
             }
         }
         return null;
+    }
+
+    /** Tìm ứng dụng Cốc Cốc Maps (vn.tasco.app_tasco_maps) đang cài trên máy. */
+    private AppEntry findCocCocMapsApp() {
+        for (String pk : HomeMapConfig.COCCOC_KNOWN_PKGS) {
+            AppEntry a = findApp(pk);
+            if (a != null) return a;
+        }
+        if (allApps != null) {
+            for (AppEntry a : allApps) {
+                if (HomeMapConfig.isCocCocMapsApp(a.pkg, a.label)) return a;
+            }
+        }
+        return null;
+    }
+
+    /** Mở Cốc Cốc Maps (nhúng thẳng vào ô Bản đồ nếu đang bật AOSP-PiP / TaskView, không thì mở app). */
+    private void openCocCocMapsApp() {
+        AppEntry found = findCocCocMapsApp();
+        if (found == null) {
+            Toast.makeText(this, "Chưa cài Cốc Cốc Maps (vn.tasco.app_tasco_maps) trên máy.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (TaskViewHost.isSystemPrivileged(this) && taskOn() && flipHolder != null) {
+            saveHomeMapPref(HomeMapConfig.PROVIDER_COCCOC, found.pkg);
+            if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+            openEmbed(mapEmb, found.pkg);
+            return;
+        }
+        launch(found);
     }
 
     /** Mở Vietmap để chạy nền / bong bóng cảnh báo tốc độ. */
     private void openVietmapSpeedApp() {
         AppEntry found = findVietmapApp();
         if (found == null) {
-            Toast.makeText(this, "Chưa cài app Vietmap (Live / S2 / S1) trên máy.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Chưa cài app Vietmap (Live / S2) trên máy.", Toast.LENGTH_LONG).show();
             return;
         }
         Toast.makeText(this, "Bật Bong bóng cảnh báo trong Vietmap rồi bấm Home để chạy nền cùng Vcar Launcher", Toast.LENGTH_LONG).show();
         launch(found);
     }
 
-    /** Hộp thoại trạng thái & điều khiển nhanh nguồn biển báo (VETC / Vietmap / OpenStreetMap). */
+    /** Hộp thoại trạng thái & điều khiển nhanh nguồn biển báo (Cốc Cốc Maps / VETC / Vietmap / OpenStreetMap). */
     private void showVetcSpeedDialog() {
         long now = SystemClock.elapsedRealtime();
         String status = roadSource != null ? roadSource.statusText(now) : "Chưa khởi tạo nguồn đường";
         boolean extOn = vetcSpeedEnabled();
         boolean vetcOpt = vetcSourceOptIn();
         boolean vmOpt = vietmapSourceOptIn();
+        boolean ccOpt = coccocSourceOptIn();
         boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
         boolean ksOn = KeyService.enabled(this);
         String msg = status
                 + "\n\n• Nguồn VETC: " + (extOn && vetcOpt ? "Đang bật" : "Tắt")
+                + "\n• Nguồn Cốc Cốc Maps (tuỳ chọn): " + (extOn && ccOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Nguồn Vietmap (tuỳ chọn): " + (extOn && vmOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Quyền Thông báo: " + (notifAccess() ? "Đã bật" : "Chưa bật")
                 + "\n• Đọc bong bóng nổi (Trợ năng): " + (readWin ? (ksOn ? "Đang bật" : "Chưa bật Trợ năng") : "Đang tắt")
-                + "\n\nMẹo: Mở app chạy nền / bong bóng nổi rồi bấm Home. Vcar Launcher sẽ tự hiện ● Vietmap hoặc ● VETC và rơi về OpenStreetMap khi tắt.";
+                + "\n\nMẹo: Mở app chạy nền / bong bóng nổi rồi bấm Home. Vcar Launcher sẽ tự hiện ● Cốc Cốc Maps / ● Vietmap / ● VETC và rơi về OpenStreetMap khi tắt.";
         AlertDialog.Builder b = new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Nguồn biển báo tốc độ")
                 .setMessage(msg)
@@ -5214,7 +5247,11 @@ public class HomeActivity extends Activity {
                     public void onClick(DialogInterface d, int w) { openVetcSpeedAlert(); }
                 })
                 .setNegativeButton("Đóng", null);
-        if (findVietmapApp() != null) {
+        if (findCocCocMapsApp() != null) {
+            b.setNeutralButton("Mở Cốc Cốc Maps", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { openCocCocMapsApp(); }
+            });
+        } else if (findVietmapApp() != null) {
             b.setNeutralButton("Mở Vietmap", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { openVietmapSpeedApp(); }
             });
@@ -5317,6 +5354,14 @@ public class HomeActivity extends Activity {
         String q = query.trim();
         prefs.edit().putString("nav_dest", q).putLong("nav_at", System.currentTimeMillis()).apply();
         HomeMapConfig.Option hm = selectedHomeMap();
+        if (HomeMapConfig.PROVIDER_COCCOC.equals(hm.provider) && isInstalled(hm.pkg)) {
+            Intent ci = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q)));
+            ci.setPackage(hm.pkg);
+            ci.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(ci); return; } catch (Throwable ignored) { }
+            AppEntry ccApp = findApp(hm.pkg);
+            if (ccApp != null) { launch(ccApp); return; }
+        }
         if (HomeMapConfig.PROVIDER_WAZE.equals(hm.provider) && isInstalled(hm.pkg)) {
             Intent wi = new Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=" + Uri.encode(q) + "&navigate=yes"));
             wi.setPackage(hm.pkg);
@@ -7664,6 +7709,10 @@ public class HomeActivity extends Activity {
         return prefs.getBoolean(CompositeRoadSource.PREF_VIETMAP_SPEED_ON, false);
     }
 
+    private boolean coccocSourceOptIn() {
+        return prefs.getBoolean(CompositeRoadSource.PREF_COCCOC_SPEED_ON, false);
+    }
+
     private boolean isVetcRoadActive() {
         return compositeRoad != null && compositeRoad.isExternalActive(SystemClock.elapsedRealtime());
     }
@@ -7672,10 +7721,12 @@ public class HomeActivity extends Activity {
         boolean master = vetcSpeedEnabled();
         boolean allowVetc = vetcSourceOptIn();
         boolean allowVietmap = vietmapSourceOptIn();
-        if (compositeRoad != null) compositeRoad.configureExternal(master, allowVetc, allowVietmap);
+        boolean allowCocCoc = coccocSourceOptIn();
+        if (compositeRoad != null) compositeRoad.configureExternal(master, allowVetc, allowVietmap, allowCocCoc);
         boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
         KeyService.vetcReadEnabled = master && allowVetc && readWin;
         KeyService.vietmapReadEnabled = master && allowVietmap && readWin;
+        KeyService.coccocReadEnabled = master && allowCocCoc && readWin;
     }
 
     private void initRoadSource() {
@@ -12241,7 +12292,7 @@ public class HomeActivity extends Activity {
         } }, 16000);
     }
 
-    /** Tuỳ chọn (mặc định tắt): tự khởi chạy Vietmap / VETC khi nổ máy rồi tự quay lại Vcar Launcher sau 4 giây. */
+    /** Tuỳ chọn (mặc định tắt): tự khởi chạy Vietmap / VETC / Cốc Cốc Maps khi nổ máy rồi tự quay lại Vcar Launcher sau 4 giây. */
     private void scheduleExtSpeedAutostart(final long bootAt0) {
         final int mode = CompositeRoadSource.normalizeAutostart(
                 prefs.getInt(CompositeRoadSource.PREF_EXT_AUTOSTART, CompositeRoadSource.AUTOSTART_OFF));
@@ -12254,6 +12305,8 @@ public class HomeActivity extends Activity {
                 AppEntry target = null;
                 if (mode == CompositeRoadSource.AUTOSTART_VIETMAP) {
                     target = findVietmapApp();
+                } else if (mode == CompositeRoadSource.AUTOSTART_COCCOC) {
+                    target = findCocCocMapsApp();
                 } else if (mode == CompositeRoadSource.AUTOSTART_VETC) {
                     for (String pk : EtcTracker.VETC_PKGS) {
                         AppEntry a = findApp(pk);
@@ -12268,7 +12321,7 @@ public class HomeActivity extends Activity {
                 if (target == null) return;
                 prefs.edit().putLong("ext_speed_autostart_boot", System.currentTimeMillis() - SystemClock.elapsedRealtime()).apply();
                 launch(target);
-                // Quay lại Vcar Launcher sau 4 giây để Vietmap / VETC chạy nền hoặc hiện bong bóng nổi
+                // Quay lại Vcar Launcher sau 4 giây để app chạy nền hoặc hiện bong bóng nổi
                 handler.postDelayed(new Runnable() {
                     public void run() {
                         if (isFinishing() || isDestroyed()) return;
@@ -14116,11 +14169,24 @@ public class HomeActivity extends Activity {
             toggleRow(s, R.drawable.ic_map, 0xFF3DA9FC,
                     "Đọc tốc độ & biển báo từ Vietmap (tuỳ chọn)",
                     vietmapSourceOptIn()
-                            ? "Đang bật · đọc từ bong bóng nổi / thông báo của Vietmap Live / S2 / S1"
-                            : "Đang tắt · bật nếu bạn dùng Vietmap Live chạy nền và muốn đồng bộ sang Vcar Launcher",
+                            ? "Đang bật · đọc từ bong bóng nổi / thông báo của Vietmap Live / S2"
+                            : "Đang tắt · bật nếu bạn dùng Vietmap Live / S2 chạy nền và muốn đồng bộ sang Vcar Launcher",
                     vietmapSourceOptIn(), new Runnable() {
                 public void run() {
                     prefs.edit().putBoolean(CompositeRoadSource.PREF_VIETMAP_SPEED_ON, !vietmapSourceOptIn()).apply();
+                    syncVetcRoadPrefs();
+                    updateSpeedUi();
+                    refreshSettings();
+                }
+            });
+            toggleRow(s, R.drawable.ic_map, 0xFF22C55E,
+                    "Đọc cảnh báo giao thông từ Cốc Cốc Maps (tuỳ chọn)",
+                    coccocSourceOptIn()
+                            ? "Đang bật · đọc tốc độ & cảnh báo giao thông từ thông báo / cửa sổ Cốc Cốc Maps"
+                            : "Đang tắt · bật nếu bạn dùng Cốc Cốc Maps chạy nền và muốn đồng bộ sang Vcar Launcher",
+                    coccocSourceOptIn(), new Runnable() {
+                public void run() {
+                    prefs.edit().putBoolean(CompositeRoadSource.PREF_COCCOC_SPEED_ON, !coccocSourceOptIn()).apply();
                     syncVetcRoadPrefs();
                     updateSpeedUi();
                     refreshSettings();
@@ -14131,7 +14197,7 @@ public class HomeActivity extends Activity {
             toggleRow(s, R.drawable.ic_camera, ksReady && readWin ? 0xFF22C55E : 0xFFF5A524,
                     "Đọc bong bóng nổi qua Trợ năng",
                     readWin
-                            ? (ksReady ? "Đang bật · chỉ đọc riêng cửa sổ VETC / Vietmap khi bạn bật ở trên" : "Chưa bật Trợ năng · chạm để mở cài đặt Trợ năng")
+                            ? (ksReady ? "Đang bật · chỉ đọc riêng cửa sổ VETC / Vietmap / Cốc Cốc Maps khi bạn bật ở trên" : "Chưa bật Trợ năng · chạm để mở cài đặt Trợ năng")
                             : "Đang tắt · chỉ đọc thông báo chạy nền",
                     readWin && ksReady, new Runnable() {
                 public void run() {
@@ -14147,7 +14213,7 @@ public class HomeActivity extends Activity {
             });
             toggleRow(s, R.drawable.ic_music, 0xFF28E1D4,
                     "Tự tắt giọng báo tốc độ khi app ngoài chạy",
-                    "Tránh Vcar Launcher và Vietmap / VETC nói đè lên nhau khi vượt giới hạn",
+                    "Tránh Vcar Launcher và Cốc Cốc Maps / Vietmap / VETC nói đè lên nhau khi vượt giới hạn",
                     prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true), new Runnable() {
                 public void run() {
                     prefs.edit().putBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE,
@@ -14169,9 +14235,14 @@ public class HomeActivity extends Activity {
                         "Mở VETC → Cảnh báo tốc độ → Bắt đầu, rồi bấm Home",
                         new Runnable() { public void run() { closePanel(); openVetcSpeedAlert(); } });
             }
+            if (coccocSourceOptIn() || findCocCocMapsApp() != null) {
+                row(s, R.drawable.ic_play, 0xFF22C55E, "Mở Cốc Cốc Maps",
+                        "Mở Cốc Cốc Maps để dẫn đường hoặc chạy cảnh báo giao thông nền",
+                        new Runnable() { public void run() { closePanel(); openCocCocMapsApp(); } });
+            }
             if (vietmapSourceOptIn() || findVietmapApp() != null) {
                 row(s, R.drawable.ic_play, 0xFF3DA9FC, "Mở Vietmap chạy nền",
-                        "Mở Vietmap Live / S2 / S1 rồi bấm Home để chạy bong bóng cảnh báo",
+                        "Mở Vietmap Live / S2 rồi bấm Home để chạy bong bóng cảnh báo",
                         new Runnable() { public void run() { closePanel(); openVietmapSpeedApp(); } });
             }
         }
@@ -23436,6 +23507,8 @@ public class HomeActivity extends Activity {
                     closeAi(); showEtcDialog(); return vm.reply;
                 case VoiceRouter.ACT_VETC_SPEED:
                     closeAi(); openVetcSpeedAlert(); return vm.reply;
+                case VoiceRouter.ACT_COCCOC_MAPS:
+                    closeAi(); openCocCocMapsApp(); return vm.reply;
                 case VoiceRouter.ACT_SWAP_DRIVER:
                     closeAi(); resetFatigueDriver(); return vm.reply;
                 case VoiceRouter.ACT_FIND_REST:

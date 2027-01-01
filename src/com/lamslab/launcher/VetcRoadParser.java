@@ -37,23 +37,24 @@ public final class VetcRoadParser {
         return low.contains("vetc");
     }
 
-    /** Kiểm tra package có thuộc ứng dụng Vietmap (Live / S2 / S1) hay không. */
+    /** Kiểm tra package có thuộc ứng dụng Cốc Cốc Maps (Tasco / VETC) hay không. */
+    public static boolean isCocCocMapsPackage(String pkg) {
+        return HomeMapConfig.isCocCocMapsApp(pkg, "");
+    }
+
+    /** Kiểm tra package có thuộc ứng dụng Vietmap (Live / S2) hay không (không gồm S1 cũ). */
     public static boolean isVietmapPackage(String pkg) {
-        if (pkg == null || pkg.length() == 0) return false;
-        String low = pkg.toLowerCase(Locale.ROOT);
-        for (String p : HomeMapConfig.VIETMAP_KNOWN_PKGS) {
-            if (p.equals(low)) return true;
-        }
-        return low.contains("vietmap");
+        return HomeMapConfig.isVietmapNavApp(pkg, "");
     }
 
-    /** Kiểm tra package có nằm trong danh sách app cảnh báo tốc độ được hỗ trợ (VETC hoặc Vietmap). */
+    /** Kiểm tra package có nằm trong danh sách app cảnh báo tốc độ được hỗ trợ (VETC, Cốc Cốc Maps hoặc Vietmap). */
     public static boolean isSupportedExternalPackage(String pkg) {
-        return isVetcPackage(pkg) || isVietmapPackage(pkg);
+        return isVetcPackage(pkg) || isCocCocMapsPackage(pkg) || isVietmapPackage(pkg);
     }
 
-    /** Tên hiển thị ngắn cho nhãn nguồn tốc độ ("Vietmap" / "VETC" / ""). */
+    /** Tên hiển thị ngắn cho nhãn nguồn tốc độ ("Cốc Cốc Maps" / "Vietmap" / "VETC" / ""). */
     public static String sourceLabelForPackage(String pkg) {
+        if (isCocCocMapsPackage(pkg)) return "Cốc Cốc Maps";
         if (isVietmapPackage(pkg)) return "Vietmap";
         if (isVetcPackage(pkg)) return "VETC";
         return "";

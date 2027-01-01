@@ -64,7 +64,7 @@ public class MediaListener extends NotificationListenerService {
     static volatile String activeExtRoadSource;
 
     private static final String[] NAV_APPS = {
-            "com.google.android.apps.maps", "com.waze", "vn.vietmap.live", "com.navitel", "com.here.app.maps"};
+            "com.google.android.apps.maps", "com.waze", "vn.vietmap.live", "vn.tasco.app_tasco_maps", "com.navitel", "com.here.app.maps"};
 
     private final Handler main = new Handler(Looper.getMainLooper());
 

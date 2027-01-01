@@ -14,7 +14,12 @@ public class AppPairsTest {
     public static void main(String[] args) {
         List<AppPairs.Pair> defs = AppPairs.defaults();
         check(defs.size() >= 3, "defaults non-empty");
-        for (AppPairs.Pair p : defs) check(p.valid(), "default pair valid: " + p.name);
+        boolean hasCocCocPair = false;
+        for (AppPairs.Pair p : defs) {
+            check(p.valid(), "default pair valid: " + p.name);
+            if ("vn.tasco.app_tasco_maps".equals(p.leftPkg)) hasCocCocPair = true;
+        }
+        check(hasCocCocPair, "defaults include Coc Coc Maps pair");
 
         String json = AppPairs.toJson(defs);
         List<AppPairs.Pair> rt = AppPairs.fromJson(json);

@@ -77,6 +77,12 @@ public class VoiceRouterTest {
         m = VoiceRouter.route("Bật cảnh báo tốc độ VETC");
         check(m != null && m.action == VoiceRouter.ACT_VETC_SPEED, "vetc speed alert");
 
+        m = VoiceRouter.route("Mở Cốc Cốc Maps");
+        check(m != null && m.action == VoiceRouter.ACT_COCCOC_MAPS, "open coc coc maps");
+
+        m = VoiceRouter.route("Bật bản đồ cốc cốc");
+        check(m != null && m.action == VoiceRouter.ACT_COCCOC_MAPS, "open ban do coc coc");
+
         // Open-ended question should return null to fall through to Gemini
         check(VoiceRouter.route("Thời tiết Đà Lạt cuối tuần này thế nào?") == null, "open question falls through");
 

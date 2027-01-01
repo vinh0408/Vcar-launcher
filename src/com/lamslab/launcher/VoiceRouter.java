@@ -33,6 +33,7 @@ public final class VoiceRouter {
     public static final int ACT_SAVED_PLACE = 19;   // arg = SavedPlaces.ID_*
     public static final int ACT_QUICK_PLAY = 20;    // arg = QuickAudio playlist id (hoặc rỗng)
     public static final int ACT_VETC_SPEED = 21;    // mở Cảnh báo tốc độ VETC
+    public static final int ACT_COCCOC_MAPS = 22;   // mở Cốc Cốc Maps
 
     public static final class Match {
         public final int action;
@@ -110,7 +111,10 @@ public final class VoiceRouter {
             return new Match(ACT_APP_PAIRS, "", "Dạ, mở danh sách cụm ứng dụng.");
         }
 
-        // 5. VETC / ePass, Cảnh báo tốc độ VETC, Đổi tài xế, Trạm dừng nghỉ, Cây xăng
+        // 5. Cốc Cốc Maps, VETC / ePass, Cảnh báo tốc độ VETC, Đổi tài xế, Trạm dừng nghỉ, Cây xăng
+        if (hasAny(padded, " coc coc map ", " coc coc maps ", " ban do coc coc ")) {
+            return new Match(ACT_COCCOC_MAPS, "", "Dạ, mở Cốc Cốc Maps.");
+        }
         if (hasAny(padded, " canh bao toc do vetc ", " toc do vetc ", " bat canh bao vetc ", " mo canh bao vetc ", " canh bao vetc ")) {
             return new Match(ACT_VETC_SPEED, "", "Dạ, mở Cảnh báo tốc độ VETC.");
         }

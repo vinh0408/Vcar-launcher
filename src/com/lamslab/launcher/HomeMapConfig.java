@@ -3,12 +3,14 @@ package com.lamslab.launcher;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Cấu hình & tự động dò ứng dụng bản đồ cho ô Bản đồ ở màn hình chính:
- * - OpenStreetMap (mặc định, bản đồ tích hợp sẵn trong launcher)
+ * - Bản đồ 3D (mặc định, bản đồ tích hợp sẵn trong launcher)
+ * - Cốc Cốc Maps (nếu máy có cài vn.tasco.app_tasco_maps — hệ sinh thái Tasco / VETC)
  * - Waze Mod (nếu máy có cài Waze / Waze Mod)
- * - Vietmap (nếu máy có cài Vietmap Live / Vietmap S2 / Vietmap S1)
+ * - Vietmap (nếu máy có cài Vietmap Live / Vietmap S2)
  * - Google Maps (tùy chọn thêm nếu có cài)
  *
  * Thuần Java để chạy unit test trực tiếp không cần Android SDK.
@@ -18,20 +20,22 @@ public final class HomeMapConfig {
     public static final String PREF_PKG = "home_map_pkg";
 
     public static final String PROVIDER_OSM = "osm";
+    public static final String PROVIDER_COCCOC = "coccoc";
     public static final String PROVIDER_WAZE = "waze";
     public static final String PROVIDER_VIETMAP = "vietmap";
     public static final String PROVIDER_GMAPS = "gmaps";
 
     public static final String PKG_GMAPS = "com.google.android.apps.maps";
     public static final String PKG_WAZE = "com.waze";
+    public static final String PKG_COCCOC_MAPS = "vn.tasco.app_tasco_maps";
+    public static final String[] COCCOC_KNOWN_PKGS = {
+            PKG_COCCOC_MAPS
+    };
     public static final String[] VIETMAP_KNOWN_PKGS = {
             "vn.vietmap.live",
             "vn.vietmap.s2",
             "com.vietmap.s2",
-            "vn.vietmap.car",
-            "vn.vietmap.s1",
-            "com.vietmap.s1",
-            "com.vietmap.vietmaps1"
+            "vn.vietmap.car"
     };
 
     /** Thông tin gọn của 1 ứng dụng đã cài trên thiết bị. */
@@ -48,8 +52,8 @@ public final class HomeMapConfig {
     /** Một lựa chọn bản đồ hiển thị trong Cài đặt & chip trên thẻ Bản đồ. */
     public static final class Option {
         public final String provider;   // PROVIDER_*
-        public final String pkg;        // "" cho OpenStreetMap mặc định
-        public final String title;      // Tên hiển thị ngắn (ví dụ "OpenStreetMap", "Waze Mod", "Vietmap Live")
+        public final String pkg;        // "" cho Bản đồ 3D mặc định
+        public final String title;      // Tên hiển thị ngắn (ví dụ "Bản đồ 3D", "Cốc Cốc Maps", "Waze Mod", "Vietmap Live")
         public final String note;       // Mô tả phụ trong hộp chọn
 
         public Option(String provider, String pkg, String title, String note) {
@@ -66,6 +70,7 @@ public final class HomeMapConfig {
 
     /** Chuẩn hoá mã provider lưu trong SharedPreferences. */
     public static String normalizeProvider(String raw) {
+        if (PROVIDER_COCCOC.equals(raw)) return PROVIDER_COCCOC;
         if (PROVIDER_WAZE.equals(raw)) return PROVIDER_WAZE;
         if (PROVIDER_VIETMAP.equals(raw)) return PROVIDER_VIETMAP;
         if (PROVIDER_GMAPS.equals(raw)) return PROVIDER_GMAPS;
@@ -74,16 +79,30 @@ public final class HomeMapConfig {
 
     /** Xác định provider tương ứng với 1 package app bản đồ (null nếu không thuộc nhóm hỗ trợ). */
     public static String providerForPackage(String pkg, String label) {
+        if (isCocCocMapsApp(pkg, label)) return PROVIDER_COCCOC;
         if (isWazeApp(pkg, label)) return PROVIDER_WAZE;
         if (isVietmapNavApp(pkg, label)) return PROVIDER_VIETMAP;
         if (PKG_GMAPS.equals(pkg)) return PROVIDER_GMAPS;
         return null;
     }
 
+    /** Nhận diện Cốc Cốc Maps (vn.tasco.app_tasco_maps), loại trừ trình duyệt Cốc Cốc. */
+    public static boolean isCocCocMapsApp(String pkg, String label) {
+        String p = pkg == null ? "" : pkg.trim().toLowerCase(Locale.ROOT);
+        String l = label == null ? "" : label.trim().toLowerCase(Locale.ROOT);
+        if (p.length() == 0) return false;
+        for (int i = 0; i < COCCOC_KNOWN_PKGS.length; i++) {
+            if (COCCOC_KNOWN_PKGS[i].equals(p)) return true;
+        }
+        if (p.contains("trinhduyet") || p.contains("browser")) return false;
+        if (p.contains("coccoc") && p.contains("map")) return true;
+        return (l.contains("cốc cốc map") || l.contains("coc coc map")) && !p.contains("trinhduyet");
+    }
+
     /** Nhận diện Waze / Waze Mod (kể cả bản mod/clone đổi package name). */
     public static boolean isWazeApp(String pkg, String label) {
-        String p = pkg == null ? "" : pkg.trim().toLowerCase();
-        String l = label == null ? "" : label.trim().toLowerCase();
+        String p = pkg == null ? "" : pkg.trim().toLowerCase(Locale.ROOT);
+        String l = label == null ? "" : label.trim().toLowerCase(Locale.ROOT);
         if (p.length() == 0) return false;
         if (PKG_WAZE.equals(p)) return true;
         // Loại trừ các app phụ trợ HUD / công cụ patch không phải app bản đồ Waze
@@ -92,11 +111,13 @@ public final class HomeMapConfig {
         return p.contains("waze") || l.contains("waze");
     }
 
-    /** Nhận diện app dẫn đường Vietmap (Vietmap Live / S2 / S1), loại trừ app cam hành trình / định vị. */
+    /** Nhận diện app dẫn đường Vietmap (Vietmap Live / S2), loại trừ Vietmap S1 cũ và app cam hành trình / định vị. */
     public static boolean isVietmapNavApp(String pkg, String label) {
-        String p = pkg == null ? "" : pkg.trim().toLowerCase();
-        String l = label == null ? "" : label.trim().toLowerCase();
+        String p = pkg == null ? "" : pkg.trim().toLowerCase(Locale.ROOT);
+        String l = label == null ? "" : label.trim().toLowerCase(Locale.ROOT);
         if (p.length() == 0) return false;
+        // Bỏ hỗ trợ Vietmap S1 cũ để giao diện gọn nhẹ
+        if (p.endsWith(".s1") || p.contains("vietmaps1") || l.contains("vietmap s1")) return false;
         for (int i = 0; i < VIETMAP_KNOWN_PKGS.length; i++) {
             if (VIETMAP_KNOWN_PKGS[i].equals(p)) return true;
         }
@@ -109,7 +130,7 @@ public final class HomeMapConfig {
 
     /**
      * Xây danh sách lựa chọn "Bản đồ màn hình chính" dựa trên các ứng dụng thực sự đang cài trên máy:
-     * luôn có OpenStreetMap đầu tiên; chỉ thêm Waze Mod, Vietmap (Live/S2/S1), Google Maps nếu đã cài.
+     * luôn có Bản đồ 3D đầu tiên; chỉ thêm Cốc Cốc Maps, Waze Mod, Vietmap (Live/S2), Google Maps nếu đã cài.
      */
     public static List<Option> availableOptions(List<InstalledApp> installed) {
         ArrayList<Option> out = new ArrayList<Option>();
@@ -118,7 +139,20 @@ public final class HomeMapConfig {
 
         if (installed == null || installed.isEmpty()) return out;
 
-        // 1. Waze Mod (ưu tiên com.waze trước, sau đó tới bản clone/mod khác nếu có)
+        // 1. Cốc Cốc Maps (hệ sinh thái Tasco / VETC)
+        LinkedHashMap<String, InstalledApp> ccByPkg = new LinkedHashMap<String, InstalledApp>();
+        for (int i = 0; i < installed.size(); i++) {
+            InstalledApp a = installed.get(i);
+            if (isCocCocMapsApp(a.pkg, a.label) && !ccByPkg.containsKey(a.pkg)) {
+                ccByPkg.put(a.pkg, a);
+            }
+        }
+        for (InstalledApp a : ccByPkg.values()) {
+            out.add(new Option(PROVIDER_COCCOC, a.pkg, "Cốc Cốc Maps",
+                    "Bản đồ Việt 3D + cảnh báo giao thông Tasco/VETC (" + a.pkg + ")"));
+        }
+
+        // 2. Waze Mod (ưu tiên com.waze trước, sau đó tới bản clone/mod khác nếu có)
         InstalledApp wazeExact = null;
         ArrayList<InstalledApp> wazeOthers = new ArrayList<InstalledApp>();
         for (int i = 0; i < installed.size(); i++) {
@@ -138,7 +172,7 @@ public final class HomeMapConfig {
                     "Nhúng Waze Mod vào ô Bản đồ (" + a.pkg + ")"));
         }
 
-        // 2. Vietmap (ưu tiên Live → S2 → S1 → bản Vietmap dẫn đường khác, tránh trùng package)
+        // 3. Vietmap (ưu tiên Live → S2 → bản Vietmap dẫn đường khác, tránh trùng package)
         LinkedHashMap<String, InstalledApp> vmByPkg = new LinkedHashMap<String, InstalledApp>();
         for (int k = 0; k < VIETMAP_KNOWN_PKGS.length; k++) {
             String target = VIETMAP_KNOWN_PKGS[k];
@@ -159,7 +193,7 @@ public final class HomeMapConfig {
                     "Nhúng " + title + " vào ô Bản đồ (" + a.pkg + ")"));
         }
 
-        // 3. Google Maps (nếu đã cài)
+        // 4. Google Maps (nếu đã cài)
         for (int i = 0; i < installed.size(); i++) {
             InstalledApp a = installed.get(i);
             if (PKG_GMAPS.equals(a.pkg)) {
@@ -184,7 +218,7 @@ public final class HomeMapConfig {
 
     /**
      * Tìm lựa chọn đang hoạt động từ cấu hình đã lưu (provider + pkg).
-     * Nếu app đã chọn bị gỡ khỏi máy → tự rơi về OpenStreetMap mặc định.
+     * Nếu app đã chọn bị gỡ khỏi máy → tự rơi về Bản đồ 3D mặc định.
      */
     public static Option resolveSelected(String savedProvider, String savedPkg, List<InstalledApp> installed) {
         List<Option> opts = availableOptions(installed);
@@ -214,10 +248,9 @@ public final class HomeMapConfig {
     }
 
     private static String vietmapTitle(InstalledApp a) {
-        if (a.label.length() > 0 && a.label.toLowerCase().contains("vietmap")) return a.label;
+        if (a.label.length() > 0 && a.label.toLowerCase(Locale.ROOT).contains("vietmap")) return a.label;
         if ("vn.vietmap.live".equals(a.pkg)) return "Vietmap Live";
         if (a.pkg.endsWith(".s2")) return "Vietmap S2";
-        if (a.pkg.endsWith(".s1") || a.pkg.endsWith("vietmaps1")) return "Vietmap S1";
         return "Vietmap";
     }
 }
