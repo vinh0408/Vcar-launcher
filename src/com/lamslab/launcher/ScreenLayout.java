@@ -64,7 +64,7 @@ public final class ScreenLayout {
             m.scale = Math.max(0.25f, Math.min(w / 1080f, h / 1140f));
             m.margin = compact ? 14 : 18;
             m.gap = compact ? 12 : 16;
-            m.railSize = compact ? 92 : 108;
+            m.railSize = compact ? 84 : 96;
             m.autoTextBoost = 1.16f;
             m.railIconSize = 48;
             m.quickIconSize = compact ? 48 : 54;
@@ -144,15 +144,14 @@ public final class ScreenLayout {
 
         if (m.portrait && portraitSplit) {
             int x = m.contentX, y = m.contentY, w = m.contentW, ch = m.contentH;
-            int appsH = compact ? 78 : 90;
-            int topH = Math.max(420, ch - appsH - G);
+            int topH = Math.max(460, ch);
             int leftW = clamp(Math.round((w - G) * 0.45f), 410, 500);
             int rightW = w - G - leftW;
 
             hb.music = new RectI(x + leftW + G, y, rightW, topH);
             if (showAlbum) {
-                int heroH = clamp(Math.round(topH * 0.39f), 320, 420);
-                int albH = clamp(Math.round(topH * 0.24f), 190, 260);
+                int heroH = clamp(Math.round(topH * 0.38f), 320, 440);
+                int albH = clamp(Math.round(topH * 0.24f), 190, 280);
                 int spdH = Math.max(220, topH - heroH - albH - 2 * G);
                 int ov = (heroH + spdH + albH + 2 * G) - topH;
                 if (ov > 0) {
@@ -166,48 +165,46 @@ public final class ScreenLayout {
                 hb.speed = new RectI(x, y + heroH + G, leftW, spdH);
                 hb.album = new RectI(x, y + heroH + G + spdH + G, leftW, albH);
             } else {
-                int heroH = clamp(Math.round(topH * 0.44f), 340, 460);
+                int heroH = clamp(Math.round(topH * 0.44f), 340, 480);
                 int spdH = Math.max(240, topH - heroH - G);
                 hb.hero = new RectI(x, y, leftW, heroH);
                 hb.speed = new RectI(x, y + heroH + G, leftW, spdH);
                 hb.album = null;
             }
-            hb.apps = new RectI(x, y + topH + G, w, appsH);
+            hb.apps = null;   // v3.4.0: gom gọn thành 1 thanh menu đáy duy nhất trên màn dọc
             hb.aiPanelX = x;
             return hb;
         }
 
         if (m.portrait) {
             int x = m.contentX, w = m.contentW, ch = m.contentH;
-            int appsH = compact ? 78 : 90;
-            int heroH = clamp(Math.round(ch * 0.25f), 248, 308);
-            int botH = clamp(Math.round(ch * 0.26f), 252, 336);
-            int musicH = Math.max(260, ch - heroH - botH - appsH - 3 * G);
+            int heroH = clamp(Math.round(ch * 0.25f), 248, 320);
+            int botH = clamp(Math.round(ch * 0.26f), 252, 340);
+            int musicH = Math.max(280, ch - heroH - botH - 2 * G);
             // Điều chỉnh lại botH nếu tổng vượt ch (trên màn vuông thấp)
-            int overflow = (heroH + musicH + appsH + botH + 3 * G) - ch;
+            int overflow = (heroH + musicH + botH + 2 * G) - ch;
             if (overflow > 0) {
                 int cutBot = Math.min(overflow / 2, Math.max(0, botH - 210));
                 botH -= cutBot;
                 int cutHero = Math.min(overflow - cutBot, Math.max(0, heroH - 220));
                 heroH -= cutHero;
-                musicH = Math.max(200, ch - heroH - botH - appsH - 3 * G);
+                musicH = Math.max(200, ch - heroH - botH - 2 * G);
             }
 
             int y0 = m.contentY;
             int y1 = y0 + heroH + G;
             int y2 = y1 + musicH + G;
-            int y3 = y2 + appsH + G;
 
             hb.hero = new RectI(x, y0, w, heroH);
             hb.music = new RectI(x, y1, w, musicH);
-            hb.apps = new RectI(x, y2, w, appsH);
+            hb.apps = null;   // v3.4.0: gom gọn thành 1 thanh menu đáy duy nhất trên màn dọc
             if (showAlbum) {
                 int albW = clamp(Math.round(w * 0.35f), 260, 380);
                 int spdW = w - G - albW;
-                hb.speed = new RectI(x, y3, spdW, botH);
-                hb.album = new RectI(x + spdW + G, y3, albW, botH);
+                hb.speed = new RectI(x, y2, spdW, botH);
+                hb.album = new RectI(x + spdW + G, y2, albW, botH);
             } else {
-                hb.speed = new RectI(x, y3, w, botH);
+                hb.speed = new RectI(x, y2, w, botH);
                 hb.album = null;
             }
             hb.aiPanelX = x;

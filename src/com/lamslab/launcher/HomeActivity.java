@@ -1961,7 +1961,8 @@ public class HomeActivity extends Activity {
         ScreenLayout.HomeBoxes hb = ScreenLayout.computeHome(sm, album, compactMode(), portraitSplitMode());
         buildHero(hb.hero.x, hb.hero.y, hb.hero.w, hb.hero.h);
         buildMusic(hb.music.x, hb.music.y, hb.music.w, hb.music.h);
-        buildApps(hb.apps.x, hb.apps.y, hb.apps.w, hb.apps.h);
+        if (hb.apps != null) buildApps(hb.apps.x, hb.apps.y, hb.apps.w, hb.apps.h);
+        else placeFaceSeg();
         buildWeather(hb.speed.x, hb.speed.y, hb.speed.w, hb.speed.h);
         aiPanelX = hb.aiPanelX;
         if (album && hb.album != null) buildCorner(hb.album.x, hb.album.y, hb.album.w, hb.album.h);
@@ -2366,7 +2367,11 @@ public class HomeActivity extends Activity {
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { onRail(idx); }
             });
-            if (i == 7) {
+            if (i == 1) {
+                b.setOnLongClickListener(new View.OnLongClickListener() {
+                    public boolean onLongClick(View v) { showAppPairsDialog(); return true; }
+                });
+            } else if (i == 7) {
                 b.setOnLongClickListener(new View.OnLongClickListener() {
                     public boolean onLongClick(View v) { openControlCenter(); return true; }
                 });
@@ -3531,6 +3536,8 @@ public class HomeActivity extends Activity {
     private final View[] segBtns = new View[5];
     private final ImageView[] segIcons = new ImageView[5];
     private android.webkit.WebView mapWeb, ytWeb;
+    private NativeMapView nativeMap;
+    private LinearLayout mapCtrls;
     private View ytCustomView;
     private double mapLat = Double.NaN, mapLon = Double.NaN, loadedLat = Double.NaN, loadedLon = Double.NaN;
     static final int CARD_R = 16;   // 2.1.4: bo góc thẻ màn chính ít lại (trước 24–32)
@@ -3619,8 +3626,25 @@ public class HomeActivity extends Activity {
             fp.rightMargin = 10;
             appsBox.addView(faceSeg, fp);
         } else if (flipHolder != null) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 56, Gravity.TOP | Gravity.RIGHT);
-            lp.topMargin = 20; lp.rightMargin = 20;
+            if (faceMore == null) {
+                faceMore = new FrameLayout(this);
+                TextView dt = tv("⋯", 28, pal.text, interBold);
+                dt.setGravity(Gravity.CENTER);
+                faceMore.addView(dt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                faceMore.setContentDescription("Chuyển Nhạc / Bản đồ / YouTube / Lịch / Radio");
+                faceMore.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setFaceOpen(true); } });
+            }
+            ((TextView) faceMore.getChildAt(0)).setTextColor(isDay ? 0xFF0F1722 : 0xFFFFFFFF);
+            faceMore.setBackground(round(isDay ? 0xE6FFFFFF : 0xCC0D131E, 26, isDay ? pal.border : 0x33FFFFFF));
+            faceMore.setElevation(24);
+            FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(52, 52, Gravity.TOP | Gravity.LEFT);
+            mp.leftMargin = 12; mp.topMargin = 12;
+            flipHolder.addView(faceMore, mp);
+            faceSeg.setBackground(round(pal.card, 28, pal.border));
+            faceSeg.setElevation(26);
+            faceSeg.setVisibility(View.GONE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 52, Gravity.TOP | Gravity.LEFT);
+            lp.leftMargin = 12; lp.topMargin = 12;
             flipHolder.addView(faceSeg, lp);
         }
     }
@@ -3636,6 +3660,8 @@ public class HomeActivity extends Activity {
     private void buildMapFace() {
         if (fullEmb != null) { fullEmb = null; taskFullLayer = null; }   // root.removeAllViews() đã gỡ lớp phủ
         mapWeb = null;
+        nativeMap = null;
+        mapCtrls = null;
         loadedLat = Double.NaN;
         loadedMapKey = "";
         mapFace = new FrameLayout(this);
@@ -3644,6 +3670,41 @@ public class HomeActivity extends Activity {
         mapFace.setClipToOutline(true);
         mapFace.setVisibility(View.GONE);
         flipHolder.addView(mapFace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 3.4.0: Bản đồ thuần Android Canvas (không dùng WebView → không bao giờ lỗi trên AOSP-PiP uid 1000)
+        ensureMapWeb();
+
+        // Nút điều khiển bản đồ gọn góc trên phải (+ / − / 🧭 xoay theo hướng xe / ◎ về vị trí xe)
+        mapCtrls = new LinearLayout(this);
+        mapCtrls.setOrientation(LinearLayout.VERTICAL);
+        mapCtrls.setElevation(8);
+        final TextView compassBtn = tv("🧭", 18, pal.accent, interBold);
+        String[] sym = {"+", "−", "🧭", "◎"};
+        for (int i = 0; i < sym.length; i++) {
+            final int act = i;
+            final TextView b = (i == 2) ? compassBtn : tv(sym[i], i < 2 ? 22 : 18, isDay ? 0xFF0F1722 : 0xFFFFFFFF, interBold);
+            b.setGravity(Gravity.CENTER);
+            setBg(b, isDay ? 0xE6FFFFFF : 0xCC0D131E, 14, isDay ? pal.border : 0x33FFFFFF);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (nativeMap == null) return;
+                    if (act == 0) nativeMap.zoomBy(1);
+                    else if (act == 1) nativeMap.zoomBy(-1);
+                    else if (act == 2) {
+                        nativeMap.toggleHeadingUp();
+                        compassBtn.setTextColor(nativeMap.isHeadingUp() ? pal.accent : (isDay ? 0xFF4A5868 : 0xFFA9B4C2));
+                    } else {
+                        nativeMap.recenter();
+                    }
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(44, 44);
+            if (i > 0) clp.topMargin = 8;
+            mapCtrls.addView(b, clp);
+        }
+        FrameLayout.LayoutParams mclp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT);
+        mclp.topMargin = 14; mclp.rightMargin = 12;
+        mapFace.addView(mapCtrls, mclp);
 
         // biển hướng rẽ (từ thông báo dẫn đường của Google Maps)
         navBanner = new LinearLayout(this);
@@ -3675,7 +3736,7 @@ public class HomeActivity extends Activity {
         bl.leftMargin = 20; bl.topMargin = 20; bl.rightMargin = 200;
         mapFace.addView(navBanner, bl);
 
-        // 3.0.0: Thanh cảnh báo camera / biển báo nổi phía trên Bản đồ 3D (chừa 56px bên phải cho nút +/−/3D/🧭/◎)
+        // 3.0.0: Thanh cảnh báo camera / biển báo nổi phía trên Bản đồ (chừa 64px bên phải cho nút +/−/🧭/◎)
         mapAlertBanner = new LinearLayout(this);
         mapAlertBanner.setOrientation(LinearLayout.HORIZONTAL);
         mapAlertBanner.setGravity(Gravity.CENTER_VERTICAL);
@@ -3700,10 +3761,10 @@ public class HomeActivity extends Activity {
         });
         mapAlertBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams abl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        abl.leftMargin = 12; abl.topMargin = 12; abl.rightMargin = 58;
+        abl.leftMargin = 72; abl.topMargin = 12; abl.rightMargin = 64;
         mapFace.addView(mapAlertBanner, abl);
 
-        // 3.0.0: Cụm biển tốc độ giới hạn + tốc độ xe trực tiếp góc dưới trái ngay trên Bản đồ 3D
+        // 3.0.0: Cụm biển tốc độ giới hạn + tốc độ xe trực tiếp góc dưới trái ngay trên Bản đồ
         mapSpeedHud = new LinearLayout(this);
         mapSpeedHud.setOrientation(LinearLayout.HORIZONTAL);
         mapSpeedHud.setGravity(Gravity.CENTER_VERTICAL);
@@ -3753,11 +3814,13 @@ public class HomeActivity extends Activity {
         if (mapEmb.active()) attachEmbed(mapEmb);
     }
 
-    /** 3.0.0: Cập nhật thanh cảnh báo camera/biển đỏ & cụm tốc độ trực tiếp trên thẻ Bản đồ 3D. */
+    /** 3.0.0: Cập nhật thanh cảnh báo camera/biển đỏ & cụm tốc độ trực tiếp trên thẻ Bản đồ. */
     private void updateMapHud() {
         boolean emb = mapEmb != null && mapEmb.active();
         long now = SystemClock.elapsedRealtime();
         boolean warnOn = prefs == null || prefs.getBoolean("speed_warn", true);
+        if (nativeMap != null) nativeMap.setVisibility(emb ? View.GONE : View.VISIBLE);
+        if (mapCtrls != null) mapCtrls.setVisibility(emb ? View.GONE : View.VISIBLE);
 
         if (mapSpeedHud != null) {
             if (emb) {
@@ -4177,11 +4240,12 @@ public class HomeActivity extends Activity {
         if (taskChipsScroll != null) taskChipsScroll.setVisibility(emb ? View.GONE : View.VISIBLE);
         taskChips.setVisibility(emb ? View.GONE : View.VISIBLE);
         final HomeMapConfig.Option active = selectedHomeMap();
-        View web = pill(R.drawable.ic_map, "Bản đồ 3D", !emb && !active.isExternalApp());
+        View web = pill(R.drawable.ic_map, "Bản đồ Vcar", !emb && !active.isExternalApp());
         web.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 saveHomeMapPref(HomeMapConfig.PROVIDER_OSM, "");
                 closeEmbed(mapEmb, true);
+                loadMap(true);
             }
         });
         taskChips.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58));
@@ -4597,11 +4661,12 @@ public class HomeActivity extends Activity {
     private void closeAllEmbeds() { closeEmbed(mapEmb, false); closeEmbed(ytEmb, false); }
 
     private android.webkit.WebView newWeb() {
+        // Android cấm khởi tạo WebView trong tiến trình hệ thống (uid 1000 — bản AOSP-PiP)
+        if (android.os.Process.myUid() == android.os.Process.SYSTEM_UID) return null;
         android.webkit.WebView w;
         try {
             w = new android.webkit.WebView(this);
-        } catch (Exception e) {
-            Toast.makeText(this, "Thiết bị chưa có WebView", Toast.LENGTH_LONG).show();
+        } catch (Throwable e) {
             return null;
         }
         android.webkit.WebSettings ws = w.getSettings();
@@ -4612,37 +4677,12 @@ public class HomeActivity extends Activity {
         return w;
     }
 
+    /** Bản đồ tích hợp dùng NativeMapView thuần Canvas (không cần WebView → chạy mượt cả trên AOSP-PiP uid 1000). */
     private void ensureMapWeb() {
-        if (mapWeb != null) return;
-        mapWeb = newWeb();
-        if (mapWeb == null) return;
-        try {
-            android.webkit.WebSettings ws = mapWeb.getSettings();
-            ws.setUserAgentString("VcarLauncher/3.0 (Android; +https://github.com/vinh0408/Vcar-launcher)");
-            if (Build.VERSION.SDK_INT >= 21) {
-                ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-            }
-            mapWeb.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        } catch (Throwable ignored) { }
-        mapWeb.setWebChromeClient(new android.webkit.WebChromeClient() {
-            @Override
-            public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
-                android.util.Log.d("LamsMap", m.message());   // chẩn đoán lớp bản đồ (trang không bao giờ in key)
-                return true;
-            }
-        });
-        mapWeb.setWebViewClient(new android.webkit.WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(android.webkit.WebView v, String url) {
-                if (url.startsWith("about:") || url.contains("output=embed")
-                        || url.contains("vcar-launcher.local") || url.contains("openstreetmap.org")
-                        || url.contains("openfreemap.org") || url.contains("unpkg.com")
-                        || url.contains("google.com")) return false;
-                startSafe(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                return true;
-            }
-        });
-        mapFace.addView(mapWeb, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (nativeMap != null || mapFace == null) return;
+        nativeMap = new NativeMapView(this);
+        nativeMap.setTheme(isDay, pal.accent);
+        mapFace.addView(nativeMap, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     /** Vị trí mới (GPS / mạng). */
@@ -4667,18 +4707,13 @@ public class HomeActivity extends Activity {
     }
 
     private void pushOsmPosition() {
-        if (mapWeb == null || Double.isNaN(mapLat) || Double.isNaN(mapLon)) return;
-        String js = OsmMapHtml.jsUpdatePos(mapLat, mapLon, heading >= 0 ? heading : 0f, speedKmh);
-        if (js.length() == 0) return;
-        try {
-            if (Build.VERSION.SDK_INT >= 19) mapWeb.evaluateJavascript(js, null);
-            else mapWeb.loadUrl("javascript:" + js);
-        } catch (Throwable ignored) { }
+        if (nativeMap == null || Double.isNaN(mapLat) || Double.isNaN(mapLon)) return;
+        nativeMap.updatePosition(mapLat, mapLon, heading >= 0 ? heading : 0f, speedKmh);
     }
 
     private void loadMap(boolean force) {
         ensureMapWeb();
-        if (mapWeb == null) return;
+        if (nativeMap == null) return;
         if (Double.isNaN(mapLat)) {
             try {
                 LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -4688,15 +4723,13 @@ public class HomeActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }
-        String key = "osm3d|" + isDay + "|" + pal.accent;
-        if (!force && key.equals(loadedMapKey)) {
-            pushOsmPosition();
+        nativeMap.setTheme(isDay, pal.accent);
+        if (!Double.isNaN(mapLat) && !Double.isNaN(mapLon)) {
+            nativeMap.updatePosition(mapLat, mapLon, heading >= 0 ? heading : 0f, speedKmh);
             loadedLat = mapLat; loadedLon = mapLon;
-            return;
         }
-        String html = OsmMapHtml.build(mapLat, mapLon, isDay, pal.accent);
-        mapWeb.loadDataWithBaseURL("https://vcar-launcher.local/", html, "text/html", "UTF-8", null);
-        loadedLat = mapLat; loadedLon = mapLon; loadedMapKey = key;
+        if (force) nativeMap.recenter();
+        loadedMapKey = "native|" + isDay + "|" + pal.accent;
     }
 
     /** Cập nhật biển hướng rẽ từ thông báo dẫn đường. */
@@ -4804,6 +4837,11 @@ public class HomeActivity extends Activity {
         ytFace.addView(ytLock, ll);
 
         // 2.1.44: app YouTube thật nhúng trong mặt này (TaskView) – nút mở lại khi đã đóng
+        if (android.os.Process.myUid() == android.os.Process.SYSTEM_UID) {
+            TextView yHint = tv("Chạm \"Mở app YouTube\" bên dưới\nđể nhúng ứng dụng YouTube trực tiếp", 20, pal.muted, interSemi);
+            yHint.setGravity(Gravity.CENTER);
+            ytFace.addView(yHint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        }
         View yo = pill(R.drawable.ic_youtube, "Mở app YouTube", true);
         yo.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openEmbed(ytEmb, ytPkg()); } });
         FrameLayout.LayoutParams yl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 58, Gravity.BOTTOM | Gravity.LEFT);
@@ -14743,8 +14781,8 @@ public class HomeActivity extends Activity {
     private void updateRootChip() {
         if (rootChip == null) return;
         RootWatch.Result r = rwRes;
-        if (r != null && r.lost()) {
-            rootChip.setText(driveExtraChips != null ? "⚠ Root" : (RootWatch.NOT_PATCHED.equals(r.state) ? "⚠ Root: chưa vá" : "⚠ Mất root"));   // 2.3.47: Chế độ Lái gọn
+        if (r != null && r.lost() && !TaskViewHost.isSystemPrivileged(this) && !RootWatch.NOT_PATCHED.equals(r.state)) {
+            rootChip.setText(driveExtraChips != null ? "⚠ Root" : "⚠ Mất root");   // 2.3.47: Chế độ Lái gọn
             rootChip.setTextColor(0xFFFFFFFF);
             rootChip.setBackground(round(0xFFE5484D, 12, 0));
             rootChip.setVisibility(View.VISIBLE);

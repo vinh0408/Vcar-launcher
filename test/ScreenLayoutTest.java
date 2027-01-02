@@ -19,8 +19,9 @@ public class ScreenLayoutTest {
         check(ev.overlayX == 0 && ev.overlayH == ev.designH - ev.railSize, "portrait overlays sit above bottom bar");
 
         ScreenLayout.HomeBoxes hbEv = ScreenLayout.computeHome(ev, true, false);
-        check(hbEv.hero.w == ev.contentW && hbEv.music.w == ev.contentW && hbEv.apps.w == ev.contentW, "portrait cards span full width");
-        check(hbEv.hero.y < hbEv.music.y && hbEv.music.y < hbEv.apps.y && hbEv.apps.y < hbEv.speed.y, "portrait cards stack top-to-bottom");
+        check(hbEv.apps == null, "portrait collapses second apps bar into single bottom rail");
+        check(hbEv.hero.w == ev.contentW && hbEv.music.w == ev.contentW, "portrait cards span full width");
+        check(hbEv.hero.y < hbEv.music.y && hbEv.music.y < hbEv.speed.y, "portrait cards stack top-to-bottom");
         check(hbEv.album != null && hbEv.speed.y == hbEv.album.y, "portrait speed & album sit side-by-side at bottom");
         check(hbEv.speed.y + hbEv.speed.h <= ev.designH - ev.railSize, "portrait bottom cards do not overlap bottom rail");
 
@@ -28,16 +29,16 @@ public class ScreenLayoutTest {
         ScreenLayout.HomeBoxes hbNoAlb = ScreenLayout.computeHome(ev, false, false);
         check(hbNoAlb.album == null && hbNoAlb.speed.w == ev.contentW, "portrait speed expands full width when album hidden");
 
-        // 1b. Ford Everest Portrait 2-Column Cockpit layout (tall right-side 3D map)
+        // 1b. Ford Everest Portrait 2-Column Cockpit layout (single bottom bar + full-height right map)
         ScreenLayout.HomeBoxes hbSplit = ScreenLayout.computeHome(ev, true, false, true);
-        check(hbSplit.music.x > hbSplit.hero.x + hbSplit.hero.w, "portrait 2-col puts 3D map in right column");
-        check(hbSplit.music.h > 900 && hbSplit.music.w > hbSplit.hero.w, "portrait 2-col right map is tall and wider than left column");
-        check(hbSplit.apps.w == ev.contentW && hbSplit.apps.y > hbSplit.music.y, "portrait 2-col apps bar spans full width below columns");
-        check(hbSplit.album != null && hbSplit.album.y + hbSplit.album.h <= hbSplit.apps.y, "portrait 2-col left column fits above apps bar");
-        check(hbSplit.apps.y + hbSplit.apps.h <= ev.designH - ev.railSize, "portrait 2-col does not overlap bottom rail");
+        check(hbSplit.apps == null, "portrait 2-col uses single bottom rail without extra apps bar");
+        check(hbSplit.music.x > hbSplit.hero.x + hbSplit.hero.w, "portrait 2-col puts map in right column");
+        check(hbSplit.music.h > 1000 && hbSplit.music.w > hbSplit.hero.w, "portrait 2-col right map uses reclaimed full height");
+        check(hbSplit.album != null && hbSplit.album.y + hbSplit.album.h <= ev.designH - ev.railSize, "portrait 2-col left column fits cleanly above bottom rail");
+        check(hbSplit.music.y + hbSplit.music.h <= ev.designH - ev.railSize, "portrait 2-col map fits cleanly above bottom rail");
 
         ScreenLayout.HomeBoxes hbSplitNoAlb = ScreenLayout.computeHome(ev, false, false, true);
-        check(hbSplitNoAlb.album == null && hbSplitNoAlb.speed.y + hbSplitNoAlb.speed.h <= hbSplitNoAlb.apps.y, "portrait 2-col without album expands speed cleanly");
+        check(hbSplitNoAlb.album == null && hbSplitNoAlb.speed.y + hbSplitNoAlb.speed.h <= ev.designH - ev.railSize, "portrait 2-col without album expands speed cleanly");
 
         // 2. Narrow vertical (720x1280)
         ScreenLayout.Metrics v916 = ScreenLayout.compute(720, 1280, false);
