@@ -78,15 +78,16 @@ public final class NativeMapView extends View {
 
     public NativeMapView(Context ctx) {
         super(ctx);
-        diskDir = new File(ctx.getCacheDir(), "vcar_map_tiles");
+        diskDir = new File(ctx.getCacheDir(), "vcar_map_tiles_v2");
         if (!diskDir.exists()) diskDir.mkdirs();
 
-        // Bộ lọc làm tối nhẹ khi fallback sang Google Road vào ban đêm
+        // Bộ lọc ban đêm (đảo sáng + xoay sắc 180°): nền trắng → tối buồng lái #121721,
+        // giữ nguyên màu xanh biển/công viên/cao tốc và làm nổi chữ tên đường tiếng Việt.
         ColorMatrix cm = new ColorMatrix(new float[]{
-                -0.82f, 0, 0, 0, 232,
-                0, -0.82f, 0, 0, 236,
-                0, 0, -0.78f, 0, 245,
-                0, 0, 0, 1f, 0
+                 0.494f, -1.230f, -0.124f, 0f, 237f,
+                -0.366f, -0.370f, -0.124f, 0f, 242f,
+                -0.366f, -1.230f,  0.736f, 0f, 252f,
+                 0f,      0f,      0f,     1f,   0f
         });
         darkInvertPaint.setColorFilter(new ColorMatrixColorFilter(cm));
 
@@ -263,9 +264,7 @@ public final class NativeMapView extends View {
                 Bitmap bmp = MEM_CACHE.get(key);
                 if (bmp != null && !bmp.isRecycled()) {
                     srcRect.set(0, 0, bmp.getWidth(), bmp.getHeight());
-                    // Nếu ban đêm phải fallback sang gạch Google sáng (đánh dấu qua key phụ) thì dùng bộ lọc tối
-                    boolean useDarkFilter = !isDay && MEM_CACHE.get(key + "_fb") != null;
-                    canvas.drawBitmap(bmp, srcRect, dstRect, useDarkFilter ? darkInvertPaint : tilePaint);
+                    canvas.drawBitmap(bmp, srcRect, dstRect, isDay ? tilePaint : darkInvertPaint);
                     drawnTiles++;
                 } else {
                     canvas.drawRect(dstRect, gridPaint);
@@ -317,7 +316,6 @@ public final class NativeMapView extends View {
                 try {
                     File diskFile = new File(diskDir, key + ".png");
                     Bitmap bmp = null;
-                    boolean usedFallback = false;
                     if (diskFile.exists() && diskFile.length() > 128) {
                         bmp = BitmapFactory.decodeFile(diskFile.getAbsolutePath());
                     }
@@ -325,7 +323,6 @@ public final class NativeMapView extends View {
                         byte[] data = download(NativeMapTiles.primaryUrl(day, z, tx, ty));
                         if (data == null || data.length < 128) {
                             data = download(NativeMapTiles.fallbackUrl(day, z, tx, ty));
-                            usedFallback = (data != null && data.length >= 128);
                         }
                         if (data != null && data.length >= 128) {
                             bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
@@ -336,10 +333,6 @@ public final class NativeMapView extends View {
                     }
                     if (bmp != null) {
                         MEM_CACHE.put(key, bmp);
-                        if (usedFallback) {
-                            // Ghi nhận nhẹ bằng bitmap 1x1 trong cache nếu cần filter tối cho fallback ban đêm
-                            MEM_CACHE.put(key + "_fb", bmp);
-                        }
                         tileFailed = false;
                         postInvalidate();
                     } else {

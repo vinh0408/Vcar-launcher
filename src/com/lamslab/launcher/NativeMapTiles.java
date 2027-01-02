@@ -64,35 +64,25 @@ public final class NativeMapTiles {
     }
 
     /**
-     * URL gạch bản đồ chính:
-     * - Ban ngày: Google Road tiếng Việt (nhanh, tên đường Việt Nam rõ nét, 0 API key).
-     * - Ban đêm: CartoDB Dark Matter @2x (nền tối sắc nét kiểu buồng lái ô tô, 0 API key).
+     * URL gạch bản đồ chính: Google Road tiếng Việt (miễn phí, không cần API key, tên đường VN rõ nét).
+     * Chế độ ban đêm sẽ phủ bộ lọc màu tối giữ tông tự nhiên trực tiếp trên Canvas của {@link NativeMapView}.
      */
     public static String primaryUrl(boolean day, int z, int x, int y) {
         int cz = clampZoom(z);
         int wx = wrapTileX(x, cz);
         int sub = Math.abs(wx + y) & 3;
-        if (day) {
-            return "https://mt" + sub + ".google.com/vt/lyrs=m&hl=vi&x=" + wx + "&y=" + y + "&z=" + cz;
-        }
-        String host = new String[]{"a", "b", "c", "d"}[sub];
-        return "https://" + host + ".basemaps.cartocdn.com/dark_all/" + cz + "/" + wx + "/" + y + "@2x.png";
-    }
-
-    /** URL dự phòng nếu nguồn chính chậm hoặc bị chặn. */
-    public static String fallbackUrl(boolean day, int z, int x, int y) {
-        int cz = clampZoom(z);
-        int wx = wrapTileX(x, cz);
-        int sub = Math.abs(wx + y) & 3;
-        if (day) {
-            String host = new String[]{"a", "b", "c", "d"}[sub];
-            return "https://" + host + ".basemaps.cartocdn.com/rastertiles/voyager/" + cz + "/" + wx + "/" + y + "@2x.png";
-        }
         return "https://mt" + sub + ".google.com/vt/lyrs=m&hl=vi&x=" + wx + "&y=" + y + "&z=" + cz;
     }
 
-    /** Khoá bộ nhớ đệm (RAM + đĩa) duy nhất cho từng ô gạch theo chế độ ngày/đêm. */
+    /** URL dự phòng: OpenStreetMap chuẩn (miễn phí, không cần API key). */
+    public static String fallbackUrl(boolean day, int z, int x, int y) {
+        int cz = clampZoom(z);
+        int wx = wrapTileX(x, cz);
+        return "https://tile.openstreetmap.org/" + cz + "/" + wx + "/" + y + ".png";
+    }
+
+    /** Khoá bộ nhớ đệm duy nhất (dùng chung cho ngày/đêm vì cùng nguồn gạch; tiền tố g2 bỏ qua cache Carto cũ). */
     public static String cacheKey(boolean day, int z, int x, int y) {
-        return (day ? "d_" : "n_") + clampZoom(z) + "_" + wrapTileX(x, z) + "_" + y;
+        return "g2_" + clampZoom(z) + "_" + wrapTileX(x, z) + "_" + y;
     }
 }

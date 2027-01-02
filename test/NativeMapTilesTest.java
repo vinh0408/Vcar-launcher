@@ -29,16 +29,16 @@ public class NativeMapTilesTest {
         String dayUrl = NativeMapTiles.primaryUrl(true, 16, (int) tx, (int) ty);
         String nightUrl = NativeMapTiles.primaryUrl(false, 16, (int) tx, (int) ty);
         ok(dayUrl.startsWith("https://") && dayUrl.contains("google.com") && dayUrl.contains("hl=vi"), "URL ban ngày dùng Google Road tiếng Việt");
-        ok(nightUrl.startsWith("https://") && nightUrl.contains("cartocdn.com/dark_all"), "URL ban đêm dùng CartoDB Dark Matter");
+        ok(nightUrl.startsWith("https://") && nightUrl.contains("google.com") && !nightUrl.contains("carto"), "URL ban đêm không dùng CartoDB đòi API key");
 
         String fbDay = NativeMapTiles.fallbackUrl(true, 16, (int) tx, (int) ty);
         String fbNight = NativeMapTiles.fallbackUrl(false, 16, (int) tx, (int) ty);
-        ok(fbDay.contains("cartocdn.com"), "fallback ban ngày dùng CartoDB Voyager");
-        ok(fbNight.contains("google.com"), "fallback ban đêm dùng Google Road");
+        ok(fbDay.contains("openstreetmap.org"), "fallback ban ngày dùng OpenStreetMap");
+        ok(fbNight.contains("openstreetmap.org"), "fallback ban đêm dùng OpenStreetMap");
 
         String kDay = NativeMapTiles.cacheKey(true, 16, 100, 200);
         String kNight = NativeMapTiles.cacheKey(false, 16, 100, 200);
-        ok(!kDay.equals(kNight) && kDay.equals("d_16_100_200") && kNight.equals("n_16_100_200"), "cacheKey tách biệt ngày/đêm");
+        ok(kDay.equals("g2_16_100_200") && kNight.equals("g2_16_100_200"), "cacheKey dùng tiền tố g2 bỏ cache cũ");
 
         System.out.println("NativeMapTilesTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);
