@@ -2324,7 +2324,57 @@ public class HomeActivity extends Activity {
         build();
     }
 
+    private FrameLayout buildRailCell(final int i, String label, int iconRes, int icSz) {
+        boolean sel = i == (prefs.getBoolean("drive_mode", false) ? 1 : 0);
+        FrameLayout cell = new FrameLayout(this);
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        int fg = sel ? pal.onAccent : pal.muted;
+        setBg(b, sel ? pal.accent : 0x00000000, flatStyle() ? 10 : 20, 0);
+        ImageView ic = icon(iconRes, sel ? fg : pal.text);
+        railBtns[i] = b; railIcs[i] = ic;
+        b.addView(ic, llp(icSz, icSz, 0, 0));
+        b.setContentDescription(label);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { onRail(i); }
+        });
+        if (i == 1) {
+            b.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { showAppPairsDialog(); return true; }
+            });
+        } else if (i == 4) {
+            b.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { editQuickApps(); return true; }
+            });
+        } else if (i == 7) {
+            b.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { openControlCenter(); return true; }
+            });
+        }
+        cell.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (i == 7) {
+            settingsBadge = new View(this);
+            settingsBadge.setBackground(round(0xFFE5484D, 7, 0));
+            settingsBadge.setVisibility(updateAvailable() || addonPending() ? View.VISIBLE : View.GONE);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
+            blp.topMargin = 8; blp.rightMargin = 10;
+            cell.addView(settingsBadge, blp);
+        }
+        if (i == 5) {
+            carBadge = new View(this);
+            carBadge.setBackground(round(0xFFE5484D, 7, 0));
+            carBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
+            blp.topMargin = 8; blp.rightMargin = 10;
+            cell.addView(carBadge, blp);
+        }
+        return cell;
+    }
+
     private void buildRail() {
+        java.util.Arrays.fill(railBtns, null);
+        java.util.Arrays.fill(railIcs, null);
         int rw = railW();
         boolean bottom = railBottom();
         int icSz = sm != null ? sm.railIconSize : 40;
@@ -2347,70 +2397,70 @@ public class HomeActivity extends Activity {
         }
 
         String[] labels = {"Trang chủ", "Chế độ Lái", "Âm nhạc", "Điện thoại", "Ứng dụng", "Xe", "Trò chơi", "Cài đặt", "Camera"};
-        int[] order = {0, 1, 2, 3, 4, 8, 6, 7};   // v3.3.0: ẩn mục Xe/OBD khỏi thanh menu chính cho gọn
         int[] icons = {R.drawable.ic_home, R.drawable.ic_nav, R.drawable.ic_music, R.drawable.ic_phone, R.drawable.ic_apps,
                 R.drawable.ic_car, R.drawable.ic_game, R.drawable.ic_settings, R.drawable.ic_camera};
         boolean fab = aiBubble();
-        int ih = fab ? 58 : 66;
-        int gap = bottom ? 4 : Math.max(4, Math.min(16, (designH - 40 - order.length * (ih + 2) - (fab ? 72 : 0)) / (order.length - (fab ? 0 : 1))));
-        for (int k = 0; k < order.length; k++) {
-            final int i = order[k], idx = i;
-            boolean sel = i == (prefs.getBoolean("drive_mode", false) ? 1 : 0);
-            FrameLayout cell = new FrameLayout(this);
-            LinearLayout b = new LinearLayout(this);
-            b.setOrientation(LinearLayout.VERTICAL);
-            b.setGravity(Gravity.CENTER);
-            int fg = sel ? pal.onAccent : pal.muted;
-            setBg(b, sel ? pal.accent : 0x00000000, flatStyle() ? 10 : 20, 0);
-            ImageView ic = icon(icons[i], sel ? fg : pal.text);
-            railBtns[i] = b; railIcs[i] = ic;
-            b.addView(ic, llp(icSz, icSz, 0, 0));
-            b.setContentDescription(labels[i]);
-            b.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { onRail(idx); }
-            });
-            if (i == 1) {
-                b.setOnLongClickListener(new View.OnLongClickListener() {
-                    public boolean onLongClick(View v) { showAppPairsDialog(); return true; }
-                });
-            } else if (i == 7) {
-                b.setOnLongClickListener(new View.OnLongClickListener() {
-                    public boolean onLongClick(View v) { openControlCenter(); return true; }
-                });
-            }
-            cell.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            if (i == 7) {
-                settingsBadge = new View(this);
-                settingsBadge.setBackground(round(0xFFE5484D, 7, 0));
-                settingsBadge.setVisibility(updateAvailable() || addonPending() ? View.VISIBLE : View.GONE);
-                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
-                blp.topMargin = 8; blp.rightMargin = 10;
-                cell.addView(settingsBadge, blp);
-            }
-            if (i == 5) {
-                carBadge = new View(this);
-                carBadge.setBackground(round(0xFFE5484D, 7, 0));
-                carBadge.setVisibility(View.GONE);
-                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(14, 14, Gravity.TOP | Gravity.RIGHT);
-                blp.topMargin = 8; blp.rightMargin = 10;
-                cell.addView(carBadge, blp);
-            }
-            if (bottom) {
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, rw - 18, 1f);
-                clp.leftMargin = 3; clp.rightMargin = 3;
+
+        if (bottom) {
+            // v3.5.1: Thanh đáy hợp nhất [Trang chủ, Chế độ Lái] | [5 Ứng dụng nhanh] | [Tất cả, Cài đặt (bánh răng), AI]
+            int btnW = compactMode() ? 66 : 76;
+            int btnH = rw - 16;
+            int botIcSz = compactMode() ? 40 : 44;
+            int[] leftOrder = {0, 1};
+            for (int k = 0; k < leftOrder.length; k++) {
+                int idx = leftOrder[k];
+                FrameLayout cell = buildRailCell(idx, labels[idx], icons[idx], botIcSz);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(btnW, btnH);
+                if (k > 0) clp.leftMargin = 6;
                 rail.addView(cell, clp);
-            } else {
-                if (k > 0) {   // vạch phân cách mảnh giữa các mục
+            }
+            View sep1 = new View(this);
+            sep1.setBackgroundColor(pal.border);
+            LinearLayout.LayoutParams sl1 = new LinearLayout.LayoutParams(2, Math.max(36, rw - 44));
+            sl1.leftMargin = 8; sl1.rightMargin = 8;
+            rail.addView(sep1, sl1);
+
+            appsRow = new LinearLayout(this);
+            appsRow.setOrientation(LinearLayout.HORIZONTAL);
+            appsRow.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(0, btnH, 1f);
+            rail.addView(appsRow, arlp);
+            fillApps();
+
+            View sep2 = new View(this);
+            sep2.setBackgroundColor(pal.border);
+            LinearLayout.LayoutParams sl2 = new LinearLayout.LayoutParams(2, Math.max(36, rw - 44));
+            sl2.leftMargin = 8; sl2.rightMargin = 8;
+            rail.addView(sep2, sl2);
+
+            int[] rightOrder = {4, 7};
+            for (int k = 0; k < rightOrder.length; k++) {
+                int idx = rightOrder[k];
+                FrameLayout cell = buildRailCell(idx, labels[idx], icons[idx], botIcSz);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(btnW, btnH);
+                if (k > 0) clp.leftMargin = 6;
+                rail.addView(cell, clp);
+            }
+        } else {
+            // Màn ngang / siêu rộng: bỏ Nhạc & Điện thoại, giữ các mục chính gọn gàng
+            int[] order = {0, 1, 4, 8, 6, 7};
+            int ih = fab ? 58 : 66;
+            int gap = Math.max(4, Math.min(18, (designH - 40 - order.length * (ih + 2) - (fab ? 72 : 0)) / (order.length - (fab ? 0 : 1))));
+            for (int k = 0; k < order.length; k++) {
+                int idx = order[k];
+                if (k > 0) {
                     View sep = new View(this);
                     sep.setBackgroundColor(pal.border);
                     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(40, 2);
                     sl.topMargin = gap / 2; sl.bottomMargin = gap - gap / 2;
                     rail.addView(sep, sl);
                 }
+                FrameLayout cell = buildRailCell(idx, labels[idx], icons[idx], icSz);
                 int cellW = Math.min(76, rw - 12);
                 rail.addView(cell, llp(cellW, ih, 0, 0));
             }
         }
+
         if (fab) {
             FrameLayout f = new FrameLayout(this);
             GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF2CA6B8, 0xFF1B7F95});
@@ -2418,19 +2468,20 @@ public class HomeActivity extends Activity {
             f.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), g, null));
             f.setClickable(true);
             f.setElevation(6);
-            TextView st = tv("✦", bottom ? 38 : 36, 0xFFFFFFFF, interBold);
+            TextView st = tv("✦", bottom ? 36 : 36, 0xFFFFFFFF, interBold);
             st.setGravity(Gravity.CENTER);
             f.addView(st, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             f.setContentDescription("Hỏi trợ lý AI");
             f.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openAi(true); } });
             if (bottom) {
-                int fsz = Math.min(76, rw - 16);
+                int fsz = Math.min(72, rw - 18);
                 LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(fsz, fsz);
                 flp.leftMargin = 8;
                 rail.addView(f, flp);
             } else {
                 int fsz = Math.min(72, rw - 16);
-                rail.addView(f, llp(fsz, fsz, gap, 0));
+                int lGap = Math.max(8, Math.min(18, (designH - 40 - 6 * 60 - 72) / 6));
+                rail.addView(f, llp(fsz, fsz, lGap, 0));
             }
         }
     }
@@ -6088,7 +6139,41 @@ public class HomeActivity extends Activity {
         final List<String> keys = quickList();
         List<AppEntry> list = new ArrayList<AppEntry>();
         for (String k : keys) { AppEntry e = findApp(k); if (e != null) list.add(e); }
-        // 2.1.56: chỉ icon, không chữ – 1 hàng trong thanh dưới (+ Cụm ứng dụng & Tất cả ứng dụng)
+        View.OnLongClickListener edit = new View.OnLongClickListener() {
+            public boolean onLongClick(View v) { editQuickApps(); return true; }
+        };
+        if (railBottom()) {
+            // Màn dọc: 5 ứng dụng nhanh nằm gọn ngay chính giữa thanh menu đáy (không lặp nút Tất cả / Cụm app)
+            boolean plus = list.size() < QUICK_MAX;
+            int count = list.size() + (plus ? 1 : 0);
+            int ics = compactMode() ? 48 : 56;
+            for (int i = 0; i < count; i++) {
+                FrameLayout tile = new FrameLayout(this);
+                setBg(tile, 0x00000000, flatStyle() ? 10 : 18, 0);
+                ImageView ic = new ImageView(this);
+                ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                tile.addView(ic, new FrameLayout.LayoutParams(ics, ics, Gravity.CENTER));
+                tile.setOnLongClickListener(edit);
+                if (i < list.size()) {
+                    final AppEntry e = list.get(i);
+                    ic.setImageDrawable(e.icon);
+                    tile.setContentDescription(e.label);
+                    tile.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(e); } });
+                } else {
+                    ic.setImageResource(R.drawable.ic_plus);
+                    ic.setColorFilter(pal.muted, PorterDuff.Mode.SRC_IN);
+                    ic.setBackground(round(pal.btn, ics / 3, pal.outline));
+                    ic.setPadding(ics / 4, ics / 4, ics / 4, ics / 4);
+                    tile.setContentDescription("Thêm ứng dụng nhanh");
+                    tile.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { editQuickApps(); } });
+                }
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                tlp.leftMargin = 2; tlp.rightMargin = 2;
+                appsRow.addView(tile, tlp);
+            }
+            return;
+        }
+        // Màn ngang / siêu rộng: 1 hàng trong thanh dưới bản đồ (+ Cụm ứng dụng & Tất cả ứng dụng)
         boolean plus = list.size() < QUICK_MAX;
         int tiles = list.size() + 2 + (plus ? 1 : 0);
         final int cols = tiles, rows = 1;
@@ -6096,9 +6181,6 @@ public class HomeActivity extends Activity {
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         appsRow.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        View.OnLongClickListener edit = new View.OnLongClickListener() {
-            public boolean onLongClick(View v) { editQuickApps(); return true; }
-        };
         int i = 0;
         for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(this);
@@ -7472,13 +7554,39 @@ public class HomeActivity extends Activity {
         stage.addView(drawer, at(ox, oy, ow, oh));   // chừa thanh menu (trái ở màn ngang, dưới ở màn dọc) hiện + bấm được
 
         TextView title = tv("Tất cả ứng dụng", 34, pal.text, interBold);
-        drawer.addView(title, at(padX, 40, contentW - 120, 56));
+        drawer.addView(title, at(padX, 34, contentW - 120, 52));
         FrameLayout close = new FrameLayout(this);
         setBg(close, pal.btn, 32, 0);
         close.addView(icon(R.drawable.ic_close, pal.text), new FrameLayout.LayoutParams(28, 28, Gravity.CENTER));
         close.setContentDescription("Đóng");
         close.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeDrawer(); } });
-        drawer.addView(close, at(padX + contentW - 64, 32, 64, 64));
+        drawer.addView(close, at(padX + contentW - 64, 28, 64, 64));
+
+        // Thanh lối tắt nhanh trên đầu màn Tất cả ứng dụng (5 app nhanh · Cụm chia màn · Cam 70mai · Trò chơi)
+        LinearLayout utilRow = new LinearLayout(this);
+        utilRow.setOrientation(LinearLayout.HORIZONTAL);
+        utilRow.setGravity(Gravity.CENTER_VERTICAL);
+        String[] uLabels = {"★ Sửa 5 app nhanh", "⊞ Cụm chia màn", "📹 Cam 70mai", "🎮 Trò chơi"};
+        Runnable[] uActs = {
+                new Runnable() { public void run() { editQuickApps(); } },
+                new Runnable() { public void run() { closeDrawer(); showAppPairsDialog(); } },
+                new Runnable() { public void run() { closeDrawer(); showCamera(); } },
+                new Runnable() { public void run() { closeDrawer(); openPanel(1, true); } }
+        };
+        for (int ui = 0; ui < uLabels.length; ui++) {
+            final Runnable act = uActs[ui];
+            TextView chip = tv(uLabels[ui], isPortrait() ? 18 : 16, ui == 0 ? pal.accent : pal.text, interSemi);
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setEllipsize(TextUtils.TruncateAt.END);
+            chip.setPadding(14, 0, 14, 0);
+            chip.setBackground(round(pal.card, 16, pal.border));
+            chip.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { act.run(); } });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, 52, 1f);
+            if (ui > 0) clp.leftMargin = 10;
+            utilRow.addView(chip, clp);
+        }
+        drawer.addView(utilRow, at(padX, 102, contentW, 54));
 
         GridView gv = new GridView(this);
         int cols = Math.max(4, contentW / (isPortrait() ? 220 : 200));
@@ -7538,7 +7646,7 @@ public class HomeActivity extends Activity {
                 return true;
             }
         });
-        drawer.addView(gv, at(padX, 120, contentW, oh - 140));
+        drawer.addView(gv, at(padX, 172, contentW, oh - 190));
         drawer.setAlpha(0f);
         drawer.setTranslationY(40);
         drawer.animate().alpha(1f).translationY(0).setDuration(250).start();

@@ -147,11 +147,13 @@ public class MediaListener extends NotificationListenerService {
             String navB = str(ex.getCharSequence(Notification.EXTRA_TEXT));
             String navS = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
             if (navT.length() == 0 && navB.length() == 0) return;
-            // Bỏ qua thông báo chạy nền tĩnh (vd "Ứng dụng VIETMAP · Trợ lý lái xe đắc lực cho tài xế Việt Nam")
+            // Bỏ qua thông báo chạy nền tĩnh (Vietmap Live / Waze Mod BackgroundEngineService)
             // để không đè khung chỉ đường lên bản đồ khi chưa thực sự dẫn đường.
             String lowNav = VetcRoadParser.normalize(navT + " " + navB);
             if (lowNav.contains("tro ly lai xe") || lowNav.contains("ung dung vietmap")
-                    || lowNav.contains("dang chay nen") || lowNav.contains("chay ngam")) {
+                    || lowNav.contains("dang chay nen") || lowNav.contains("chay ngam")
+                    || lowNav.contains("dich vu dinh vi") || lowNav.contains("hoat dong duoi nen")
+                    || lowNav.contains("running in background") || lowNav.contains("location service")) {
                 return;
             }
             final NavInfo info = new NavInfo();
