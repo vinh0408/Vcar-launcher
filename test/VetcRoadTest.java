@@ -157,6 +157,14 @@ public class VetcRoadTest {
         ok(comp.isExternalActive(74000L) && "Cốc Cốc Maps".equals(comp.name()), "khi bật tuỳ chọn Cốc Cốc Maps sẽ đổi nhãn nguồn sang Cốc Cốc Maps");
         ok(comp.currentAt(74000L).speedLimit == 70 && "Đường Láng".equals(comp.currentAt(74000L).roadName), "Cốc Cốc Maps ưu tiên tốc độ 70 và giữ tên đường OSM");
 
+        // 9b. Bong bóng nổi thực tế của Vietmap Live: [0, km/h, 50] và [40, km/h, 50] (không nhầm tốc độ xe 40 thành giới hạn 50)
+        RoadSource.Snapshot vmBub1 = VetcRoadParser.parseWindowTokens(Arrays.asList("0", "km/h", "50"), 75000L);
+        ok(vmBub1 != null && vmBub1.speedLimit == 50, "đọc bong bóng Vietmap Live [0, km/h, 50] -> 50");
+        RoadSource.Snapshot vmBub2 = VetcRoadParser.parseWindowTokens(Arrays.asList("40", "km/h", "50"), 75500L);
+        ok(vmBub2 != null && vmBub2.speedLimit == 50, "đọc bong bóng Vietmap Live [40, km/h, 50] -> ưu tiên giới hạn 50 thay vì tốc độ xe 40");
+        RoadSource.Snapshot vmBub3 = VetcRoadParser.parseWindowTokens(Arrays.asList("VIETMAP", "0 km/h", "50", "Đường số 14", "Camera", "300m"), 76000L);
+        ok(vmBub3 != null && vmBub3.speedLimit == 50 && !vmBub3.upcoming.isEmpty(), "đọc bong bóng Vietmap Live nhiều token (6 mục)");
+
         // Chuẩn hoá tuỳ chọn tự chạy ngầm khi nổ máy
         ok(CompositeRoadSource.normalizeAutostart(99) == CompositeRoadSource.AUTOSTART_OFF, "giá trị lạ về Tắt");
         ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_VIETMAP) == CompositeRoadSource.AUTOSTART_VIETMAP, "giữ tuỳ chọn Vietmap");

@@ -213,20 +213,35 @@ public final class VetcRoadParser {
             }
         }
 
-        // 5. Hỗ trợ bong bóng nổi thu gọn (chỉ có 1–3 node số, ví dụ ["80", "km/h"] hoặc ["80", "65"])
-        // Chỉ nhận khi danh sách rất gọn (<= 4 token) để không đọc nhầm màn hình chính VETC (nạp tiền/ví).
-        if (speedLimit <= 0 && normTokens.size() <= 4 && !looksLikeMoneyNotice(full)) {
-            int firstSpeed = 0;
+        // 5. Hỗ trợ bong bóng nổi thu gọn của Vietmap Live / VETC / Cốc Cốc Maps
+        // Ví dụ thực tế Vietmap Live: ["0", "km/h", "50"], ["40", "km/h", "50"], ["0 km/h", "50"], ["VIETMAP", "0", "km/h", "50"]
+        // Hoặc bong bóng VETC thu gọn: ["60", "km/h"].
+        // Ưu tiên số biển giới hạn ĐỨNG ĐỘC LẬP (không gắn trực tiếp "km/h", không đứng trước khoảng cách "m"/"km")
+        // để tránh lấy nhầm tốc độ hiện tại của xe (vd xe chạy 40 km/h trên đường giới hạn 50).
+        if (speedLimit <= 0 && normTokens.size() <= 12 && !looksLikeMoneyNotice(full)) {
             boolean hasKmUnit = full.contains("km/h") || full.contains("kmh") || hasSpeedUiHint;
-            for (String tok : normTokens) {
+            int standaloneLimit = 0;
+            int fallbackSpeed = 0;
+            for (int i = 0; i < normTokens.size(); i++) {
+                String tok = normTokens.get(i);
+                String next = (i + 1 < normTokens.size()) ? normTokens.get(i + 1) : "";
+                String prev = (i > 0) ? normTokens.get(i - 1) : "";
+                if (containsAny(prev, "toc do hien tai", "hien tai")) continue;
+                if (next.length() > 0 && parseExactDistance(next) >= 0) continue; // biển phía trước kèm khoảng cách
                 int v = parsePureSpeed(tok);
-                if (isValidSpeedLimit(v)) {
-                    firstSpeed = v;
-                    break;
+                if (!isValidSpeedLimit(v)) continue;
+                boolean pairedWithKmUnit = tok.contains("km/h") || tok.contains("kmh")
+                        || next.equals("km/h") || next.equals("kmh");
+                if (!pairedWithKmUnit) {
+                    standaloneLimit = v;
+                } else if (fallbackSpeed <= 0) {
+                    fallbackSpeed = v;
                 }
             }
-            if (firstSpeed > 0 && (hasKmUnit || normTokens.size() <= 2)) {
-                speedLimit = firstSpeed;
+            if (standaloneLimit > 0 && (hasKmUnit || normTokens.size() <= 3)) {
+                speedLimit = standaloneLimit;
+            } else if (fallbackSpeed > 0 && (hasKmUnit || normTokens.size() <= 2)) {
+                speedLimit = fallbackSpeed;
             }
         }
 

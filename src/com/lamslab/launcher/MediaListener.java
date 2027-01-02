@@ -143,15 +143,25 @@ public class MediaListener extends NotificationListenerService {
         tryEmitExternalRoad(sbn, pkg, ex);
 
         if (isNavApp(pkg) && sbn.isOngoing()) {
+            String navT = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+            String navB = str(ex.getCharSequence(Notification.EXTRA_TEXT));
+            String navS = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+            if (navT.length() == 0 && navB.length() == 0) return;
+            // Bỏ qua thông báo chạy nền tĩnh (vd "Ứng dụng VIETMAP · Trợ lý lái xe đắc lực cho tài xế Việt Nam")
+            // để không đè khung chỉ đường lên bản đồ khi chưa thực sự dẫn đường.
+            String lowNav = VetcRoadParser.normalize(navT + " " + navB);
+            if (lowNav.contains("tro ly lai xe") || lowNav.contains("ung dung vietmap")
+                    || lowNav.contains("dang chay nen") || lowNav.contains("chay ngam")) {
+                return;
+            }
             final NavInfo info = new NavInfo();
             info.key = sbn.getKey();
             info.pkg = pkg;
-            info.title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
-            info.text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
-            info.sub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+            info.title = navT;
+            info.text = navB;
+            info.sub = navS;
             info.open = n.contentIntent;
             info.icon = largeIcon(n, ex);
-            if (info.title.length() == 0 && info.text.length() == 0) return;
             main.post(new Runnable() {
                 public void run() {
                     current = info;

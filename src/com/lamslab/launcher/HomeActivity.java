@@ -5300,13 +5300,15 @@ public class HomeActivity extends Activity {
         boolean ccOpt = coccocSourceOptIn();
         boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
         boolean ksOn = KeyService.enabled(this);
+        String ksDbg = KeyService.lastScanDebug;
         String msg = status
                 + "\n\n• Nguồn VETC: " + (extOn && vetcOpt ? "Đang bật" : "Tắt")
                 + "\n• Nguồn Cốc Cốc Maps (tuỳ chọn): " + (extOn && ccOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Nguồn Vietmap (tuỳ chọn): " + (extOn && vmOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Quyền Thông báo: " + (notifAccess() ? "Đã bật" : "Chưa bật")
                 + "\n• Đọc bong bóng nổi (Trợ năng): " + (readWin ? (ksOn ? "Đang bật" : "Chưa bật Trợ năng") : "Đang tắt")
-                + "\n\nMẹo: Mở app chạy nền / bong bóng nổi rồi bấm Home. Vcar Launcher sẽ tự hiện ● Cốc Cốc Maps / ● Vietmap / ● VETC và rơi về OpenStreetMap khi tắt.";
+                + (ksDbg != null && ksDbg.length() > 0 ? ("\n• Lần quét bong bóng gần nhất: " + ksDbg) : "")
+                + "\n\nMẹo: Nếu bật nhiều nguồn cùng lúc, app sẽ hiển thị nguồn có tín hiệu mới nhất (nên chỉ bật đúng 1 app đang chạy bong bóng). Khi tắt app ngoài sẽ tự rơi về OpenStreetMap.";
         AlertDialog.Builder b = new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Nguồn biển báo tốc độ")
                 .setMessage(msg)
