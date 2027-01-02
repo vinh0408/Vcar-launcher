@@ -17,6 +17,8 @@ public final class CompositeRoadSource implements RoadSource {
     public static final String PREF_VETC_SPEED_ON = "vetc_speed_on";             // bật đọc từ VETC (mặc định true)
     public static final String PREF_VIETMAP_SPEED_ON = "vietmap_speed_on";       // bật đọc từ Vietmap (mặc định false - tuỳ chọn)
     public static final String PREF_COCCOC_SPEED_ON = "coccoc_speed_on";         // bật đọc từ Cốc Cốc Maps (mặc định false - tuỳ chọn)
+    public static final String PREF_WAZE_SPEED_ON = "waze_speed_on";             // bật đọc từ Waze Mod Data API (mặc định false - tuỳ chọn)
+    public static final String PREF_WAZE_BG_AUTO = "waze_bg_auto";               // tự chạy ngầm Waze Mod qua BackgroundSession v2 (mặc định true)
     public static final String PREF_VETC_READ_WINDOW = "vetc_read_window";       // đọc bong bóng nổi qua Trợ năng
     public static final String PREF_VETC_MUTE_DUP_VOICE = "vetc_mute_dup_voice"; // tắt giọng báo tốc độ trùng khi app ngoài đang chạy
     public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC, 3=Cốc Cốc, 4=Waze Mod
@@ -40,11 +42,12 @@ public final class CompositeRoadSource implements RoadSource {
     private volatile boolean vetcAllowed = true;
     private volatile boolean vietmapAllowed = false;
     private volatile boolean coccocAllowed = false;
+    private volatile boolean wazeAllowed = false;
 
     private volatile Snapshot extSnap = Snapshot.EMPTY;
     private volatile long extUpdatedAtMs;
-    private volatile String extSourceName = "";   // "Cốc Cốc Maps", "Vietmap" hoặc "VETC"
-    private volatile String extChannel = "";      // "Thông báo" hoặc "Bong bóng nổi"
+    private volatile String extSourceName = "";   // "Waze Mod", "Cốc Cốc Maps", "Vietmap" hoặc "VETC"
+    private volatile String extChannel = "";      // "Data API", "Thông báo" hoặc "Bong bóng nổi"
     private volatile Runnable listener;
 
     public CompositeRoadSource(RoadSource fallback, boolean externalEnabled) {
@@ -63,19 +66,27 @@ public final class CompositeRoadSource implements RoadSource {
 
     /** Tương thích ngược 3 tham số: cấu hình công tắc tổng + VETC + Vietmap. */
     public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap) {
-        configureExternal(masterEnabled, allowVetc, allowVietmap, coccocAllowed);
+        configureExternal(masterEnabled, allowVetc, allowVietmap, coccocAllowed, wazeAllowed);
     }
 
-    /** Cấu hình công tắc tổng + công tắc riêng cho VETC, Vietmap và Cốc Cốc Maps. */
+    /** Tương thích ngược 4 tham số: cấu hình công tắc tổng + VETC + Vietmap + Cốc Cốc Maps. */
     public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap, boolean allowCocCoc) {
+        configureExternal(masterEnabled, allowVetc, allowVietmap, allowCocCoc, wazeAllowed);
+    }
+
+    /** Cấu hình công tắc tổng + công tắc riêng cho VETC, Vietmap, Cốc Cốc Maps và Waze Mod (Data API). */
+    public void configureExternal(boolean masterEnabled, boolean allowVetc, boolean allowVietmap,
+                                  boolean allowCocCoc, boolean allowWaze) {
         this.externalMasterEnabled = masterEnabled;
         this.vetcAllowed = allowVetc;
         this.vietmapAllowed = allowVietmap;
         this.coccocAllowed = allowCocCoc;
+        this.wazeAllowed = allowWaze;
         if (!masterEnabled
                 || ("VETC".equals(extSourceName) && !allowVetc)
                 || ("Vietmap".equals(extSourceName) && !allowVietmap)
-                || ("Cốc Cốc Maps".equals(extSourceName) && !allowCocCoc)) {
+                || ("Cốc Cốc Maps".equals(extSourceName) && !allowCocCoc)
+                || (WazeModParser.SOURCE_NAME.equals(extSourceName) && !allowWaze)) {
             clearExternal();
         } else {
             notifyListener();
@@ -84,7 +95,7 @@ public final class CompositeRoadSource implements RoadSource {
 
     /** Tương thích ngược với v2.8.0: bật/tắt công tắc tổng nguồn ngoài. */
     public void setVetcEnabled(boolean enabled) {
-        configureExternal(enabled, vetcAllowed, vietmapAllowed, coccocAllowed);
+        configureExternal(enabled, vetcAllowed, vietmapAllowed, coccocAllowed, wazeAllowed);
     }
 
     public boolean isVetcEnabled() {
@@ -99,8 +110,13 @@ public final class CompositeRoadSource implements RoadSource {
         return externalMasterEnabled && coccocAllowed;
     }
 
+    public boolean isWazeEnabled() {
+        return externalMasterEnabled && wazeAllowed;
+    }
+
     public boolean isSourceAllowed(String sourceName) {
         if (!externalMasterEnabled) return false;
+        if (WazeModParser.SOURCE_NAME.equals(sourceName)) return wazeAllowed;
         if ("Cốc Cốc Maps".equals(sourceName)) return coccocAllowed;
         if ("Vietmap".equals(sourceName)) return vietmapAllowed;
         if ("VETC".equals(sourceName)) return vetcAllowed;
@@ -112,14 +128,19 @@ public final class CompositeRoadSource implements RoadSource {
         pushExternalSnapshot("VETC", snap, channel, nowMs);
     }
 
-    /** Đẩy dữ liệu tốc độ / biển báo mới đọc từ nguồn ngoài ("Vietmap" hoặc "VETC"). */
+    /** Đẩy dữ liệu tốc độ / biển báo mới đọc từ nguồn ngoài ("Waze Mod", "Cốc Cốc Maps", "Vietmap" hoặc "VETC"). */
     public void pushExternalSnapshot(String sourceName, Snapshot snap, String channel, long nowMs) {
         if (snap == null || !isSourceAllowed(sourceName)) return;
-        boolean hasData = snap.speedLimit > 0 || !snap.upcoming.isEmpty() || snap.noPass || snap.resIn;
-        if (!hasData) return;
+        boolean authoritative = WazeModParser.SOURCE_NAME.equals(sourceName);
+        boolean hasData = snap.speedLimit > 0 || !snap.upcoming.isEmpty() || snap.noPass || snap.resIn
+                || (authoritative && snap.roadName != null && snap.roadName.length() > 0);
+        if (!hasData) {
+            if (authoritative) clearExternal(sourceName);
+            return;
+        }
 
         Snapshot prev = extSnap;
-        boolean sameSourceFresh = sourceName.equals(extSourceName)
+        boolean sameSourceFresh = !authoritative && sourceName.equals(extSourceName)
                 && extUpdatedAtMs > 0 && nowMs >= extUpdatedAtMs && (nowMs - extUpdatedAtMs) <= VETC_TTL_MS;
         int lim = snap.speedLimit > 0 ? snap.speedLimit : (sameSourceFresh ? prev.speedLimit : 0);
         List<RoadAlerts.Alert> up = !snap.upcoming.isEmpty() ? snap.upcoming : (sameSourceFresh ? prev.upcoming : snap.upcoming);
@@ -153,7 +174,7 @@ public final class CompositeRoadSource implements RoadSource {
         clearExternal("VETC");
     }
 
-    /** Có bất kỳ nguồn ngoài (Vietmap / VETC) nào đang còn dữ liệu tươi hay không. */
+    /** Có bất kỳ nguồn ngoài (Waze Mod / Cốc Cốc / Vietmap / VETC) nào đang còn dữ liệu tươi hay không. */
     public boolean isExternalActive(long nowMs) {
         return externalMasterEnabled && extUpdatedAtMs > 0 && extSourceName.length() > 0
                 && isSourceAllowed(extSourceName)
@@ -170,7 +191,8 @@ public final class CompositeRoadSource implements RoadSource {
 
     @Override
     public String name() {
-        if (externalMasterEnabled && extUpdatedAtMs > 0 && extSourceName.length() > 0 && extSnap.speedLimit > 0) {
+        if (externalMasterEnabled && extUpdatedAtMs > 0 && extSourceName.length() > 0
+                && (extSnap.speedLimit > 0 || !extSnap.upcoming.isEmpty())) {
             return extSourceName;
         }
         return fallback != null ? fallback.name() : "OSM";
@@ -183,7 +205,7 @@ public final class CompositeRoadSource implements RoadSource {
 
     @Override
     public boolean isEnabled() {
-        return (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed))
+        return (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed || wazeAllowed))
                 || (fallback != null && fallback.isEnabled());
     }
 
@@ -245,13 +267,13 @@ public final class CompositeRoadSource implements RoadSource {
             if (extChannel.length() > 0) sb.append(" (").append(extChannel).append(")");
             if (extSnap.speedLimit > 0) sb.append(" · ").append(extSnap.speedLimit).append(" km/h");
             if (!extSnap.upcoming.isEmpty()) sb.append(" · ").append(extSnap.upcoming.size()).append(" biển sắp tới");
-        } else if (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed)) {
+        } else if (externalMasterEnabled && (vetcAllowed || vietmapAllowed || coccocAllowed || wazeAllowed)) {
             StringBuilder activeList = new StringBuilder();
-            if (coccocAllowed) activeList.append("Cốc Cốc Maps");
+            if (wazeAllowed) activeList.append("Waze Mod");
+            if (coccocAllowed) { if (activeList.length() > 0) activeList.append(" / "); activeList.append("Cốc Cốc Maps"); }
             if (vietmapAllowed) { if (activeList.length() > 0) activeList.append(" / "); activeList.append("Vietmap"); }
             if (vetcAllowed) { if (activeList.length() > 0) activeList.append(" / "); activeList.append("VETC"); }
-            sb.append("Đang chờ tín hiệu từ ").append(activeList)
-              .append(" (mở app chạy nền / bong bóng nổi rồi bấm Home)");
+            sb.append("Đang chờ tín hiệu từ ").append(activeList);
         } else {
             sb.append("Nguồn app ngoài đang tắt");
         }

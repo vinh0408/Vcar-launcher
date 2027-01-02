@@ -93,6 +93,7 @@ import java.util.Locale;
 public class HomeActivity extends Activity {
 
     private static final int REQ_PHOTO = 42;
+    private static final int REQ_WAZE_ACCESS = 52;
     private static final int REQ_LOCATION = 7;
     private static final int SLOT_COUNT = 7;
     private static final String DEFAULT_NAME = "Bác tài";
@@ -521,6 +522,7 @@ public class HomeActivity extends Activity {
         KeyService.vetcReadEnabled = false;
         KeyService.vietmapReadEnabled = false;
         KeyService.coccocReadEnabled = false;
+        if (wazeApi != null) { wazeApi.close(); wazeApi = null; }
         if (roadSource != null) { roadSource.setListener(null); roadSource.close(); roadSource = null; }
         compositeRoad = null;
         stopLocation();
@@ -5251,10 +5253,12 @@ public class HomeActivity extends Activity {
         launch(found);
     }
 
-    /** Tìm ứng dụng Waze / Waze Mod đang cài trên máy (ưu tiên com.waze). */
+    /** Tìm ứng dụng Waze / Waze Mod đang cài trên máy (ưu tiên com.waze và các bản Waze Mod VN). */
     private AppEntry findWazeApp() {
-        AppEntry exact = findApp(HomeMapConfig.PKG_WAZE);
-        if (exact != null) return exact;
+        for (String pk : WazeModParser.WAZE_MOD_PACKAGES) {
+            AppEntry exact = findApp(pk);
+            if (exact != null) return exact;
+        }
         if (allApps != null) {
             for (AppEntry a : allApps) {
                 if (HomeMapConfig.isWazeApp(a.pkg, a.label)) return a;
@@ -5290,37 +5294,53 @@ public class HomeActivity extends Activity {
         launch(found);
     }
 
-    /** Hộp thoại trạng thái & điều khiển nhanh nguồn biển báo (Cốc Cốc Maps / VETC / Vietmap / OpenStreetMap). */
+    /** Hộp thoại trạng thái & điều khiển nhanh nguồn biển báo (Waze Mod Data API / Cốc Cốc / VETC / Vietmap / OpenStreetMap). */
     private void showVetcSpeedDialog() {
         long now = SystemClock.elapsedRealtime();
         String status = roadSource != null ? roadSource.statusText(now) : "Chưa khởi tạo nguồn đường";
         boolean extOn = vetcSpeedEnabled();
+        boolean wazeOpt = wazeSourceOptIn();
         boolean vetcOpt = vetcSourceOptIn();
         boolean vmOpt = vietmapSourceOptIn();
         boolean ccOpt = coccocSourceOptIn();
         boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
         boolean ksOn = KeyService.enabled(this);
         String ksDbg = KeyService.lastScanDebug;
+        String wazeLine = extOn && wazeOpt
+                ? (wazeApi != null ? wazeApi.statusSummary() : "Đang bật")
+                : "Tắt (bật trong Cài đặt → Lái xe & cảnh báo)";
         String msg = status
-                + "\n\n• Nguồn VETC: " + (extOn && vetcOpt ? "Đang bật" : "Tắt")
+                + "\n\n• Nguồn Waze Mod (Data API): " + wazeLine
+                + "\n• Nguồn VETC: " + (extOn && vetcOpt ? "Đang bật" : "Tắt")
                 + "\n• Nguồn Cốc Cốc Maps (tuỳ chọn): " + (extOn && ccOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Nguồn Vietmap (tuỳ chọn): " + (extOn && vmOpt ? "Đang bật" : "Tắt (bật trong Cài đặt)")
                 + "\n• Quyền Thông báo: " + (notifAccess() ? "Đã bật" : "Chưa bật")
                 + "\n• Đọc bong bóng nổi (Trợ năng): " + (readWin ? (ksOn ? "Đang bật" : "Chưa bật Trợ năng") : "Đang tắt")
                 + (ksDbg != null && ksDbg.length() > 0 ? ("\n• Lần quét bong bóng gần nhất: " + ksDbg) : "")
-                + "\n\nMẹo: Nếu bật nhiều nguồn cùng lúc, app sẽ hiển thị nguồn có tín hiệu mới nhất (nên chỉ bật đúng 1 app đang chạy bong bóng). Khi tắt app ngoài sẽ tự rơi về OpenStreetMap.";
+                + "\n\nMẹo: Waze Mod (Data API) chạy ngầm trực tiếp không cần bong bóng nổi hay Trợ năng. Nếu bật nhiều nguồn cùng lúc, app sẽ hiện nguồn có tín hiệu mới nhất và tự rơi về OpenStreetMap khi tắt.";
         AlertDialog.Builder b = new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Nguồn biển báo tốc độ")
                 .setMessage(msg)
-                .setPositiveButton("Mở VETC", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { openVetcSpeedAlert(); }
-                })
                 .setNegativeButton("Đóng", null);
-        if (findCocCocMapsApp() != null) {
+        if (extOn && wazeOpt && wazeApi != null && wazeApi.isAccessNeeded() && wazeApi.getAccessIntent() != null) {
+            final Intent req = wazeApi.getAccessIntent();
+            b.setPositiveButton("Cấp quyền Waze Mod", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { launchWazeAccessScreen(req); }
+            });
+        } else if (findWazeApp() != null && wazeOpt) {
+            b.setPositiveButton("Mở Waze Mod", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { openWazeApp(); }
+            });
+        } else {
+            b.setPositiveButton("Mở VETC", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { openVetcSpeedAlert(); }
+            });
+        }
+        if (findCocCocMapsApp() != null && ccOpt) {
             b.setNeutralButton("Mở Cốc Cốc Maps", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { openCocCocMapsApp(); }
             });
-        } else if (findVietmapApp() != null) {
+        } else if (findVietmapApp() != null && vmOpt) {
             b.setNeutralButton("Mở Vietmap", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { openVietmapSpeedApp(); }
             });
@@ -7761,9 +7781,10 @@ public class HomeActivity extends Activity {
         } }).start();
     }
 
-    // ── Nguồn thông tin đoạn đường (ưu tiên VETC Cảnh báo tốc độ -> tự rơi về OpenStreetMap) ──
+    // ── Nguồn thông tin đoạn đường (ưu tiên Waze Mod Data API / VETC / Vietmap / Cốc Cốc -> tự rơi về OpenStreetMap) ──
     private RoadSource roadSource;
     private CompositeRoadSource compositeRoad;
+    private WazeModApiClient wazeApi;
 
     private boolean vetcSpeedEnabled() {
         return prefs.getInt(CompositeRoadSource.PREF_VETC_SPEED_MODE, CompositeRoadSource.MODE_VETC_FIRST)
@@ -7782,6 +7803,26 @@ public class HomeActivity extends Activity {
         return prefs.getBoolean(CompositeRoadSource.PREF_COCCOC_SPEED_ON, false);
     }
 
+    private boolean wazeSourceOptIn() {
+        return prefs.getBoolean(CompositeRoadSource.PREF_WAZE_SPEED_ON, false);
+    }
+
+    private boolean wazeBgAutoOptIn() {
+        return prefs.getBoolean(CompositeRoadSource.PREF_WAZE_BG_AUTO, true);
+    }
+
+    private void launchWazeAccessScreen(Intent intent) {
+        if (intent == null) {
+            Toast.makeText(this, "Chưa thấy Waze Mod VN (V14+) có Data API trên máy", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivityForResult(intent, REQ_WAZE_ACCESS);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Không mở được màn hình cấp quyền Waze Mod", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private boolean isVetcRoadActive() {
         return compositeRoad != null && compositeRoad.isExternalActive(SystemClock.elapsedRealtime());
     }
@@ -7791,11 +7832,18 @@ public class HomeActivity extends Activity {
         boolean allowVetc = vetcSourceOptIn();
         boolean allowVietmap = vietmapSourceOptIn();
         boolean allowCocCoc = coccocSourceOptIn();
-        if (compositeRoad != null) compositeRoad.configureExternal(master, allowVetc, allowVietmap, allowCocCoc);
+        boolean allowWaze = wazeSourceOptIn();
+        if (compositeRoad != null) {
+            compositeRoad.configureExternal(master, allowVetc, allowVietmap, allowCocCoc, allowWaze);
+        }
         boolean readWin = prefs.getBoolean(CompositeRoadSource.PREF_VETC_READ_WINDOW, true);
         KeyService.vetcReadEnabled = master && allowVetc && readWin;
         KeyService.vietmapReadEnabled = master && allowVietmap && readWin;
         KeyService.coccocReadEnabled = master && allowCocCoc && readWin;
+        if (wazeApi != null) {
+            boolean muteWazeBg = !prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true);
+            wazeApi.setConfig(master && allowWaze, wazeBgAutoOptIn(), muteWazeBg);
+        }
     }
 
     private void initRoadSource() {
@@ -7833,6 +7881,41 @@ public class HomeActivity extends Activity {
                 });
             }
         };
+        wazeApi = new WazeModApiClient(this, new WazeModApiClient.Callback() {
+            @Override public void onSnapshot(final RoadSource.Snapshot snap, final String pkg, final String channel) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (compositeRoad == null || isFinishing() || isDestroyed()) return;
+                        if (snap == null || !WazeModParser.hasActionableData(snap)) {
+                            compositeRoad.clearExternal(WazeModParser.SOURCE_NAME);
+                        } else {
+                            compositeRoad.pushExternalSnapshot(WazeModParser.SOURCE_NAME, snap, channel, SystemClock.elapsedRealtime());
+                        }
+                    }
+                });
+            }
+            @Override public void onStateChanged() {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        updateSpeedUi();
+                        refreshSettings();
+                    }
+                });
+            }
+            @Override public void onAccessRequired(final Intent consentIntent, final boolean userInitiated) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (userInitiated && consentIntent != null) {
+                            launchWazeAccessScreen(consentIntent);
+                        } else {
+                            refreshSettings();
+                        }
+                    }
+                });
+            }
+        });
         syncVetcRoadPrefs();
     }
 
@@ -12377,6 +12460,12 @@ public class HomeActivity extends Activity {
                 } else if (mode == CompositeRoadSource.AUTOSTART_COCCOC) {
                     target = findCocCocMapsApp();
                 } else if (mode == CompositeRoadSource.AUTOSTART_WAZE) {
+                    if (vetcSpeedEnabled() && wazeSourceOptIn() && wazeBgAutoOptIn()
+                            && wazeApi != null && wazeApi.isHostInstalled()) {
+                        prefs.edit().putLong("ext_speed_autostart_boot", System.currentTimeMillis() - SystemClock.elapsedRealtime()).apply();
+                        wazeApi.reconnect(false);
+                        return;
+                    }
                     target = findWazeApp();
                 } else if (mode == CompositeRoadSource.AUTOSTART_VETC) {
                     for (String pk : EtcTracker.VETC_PKGS) {
@@ -14151,6 +14240,58 @@ public class HomeActivity extends Activity {
             }
         });
         if (vetcSpeedEnabled()) {
+            boolean wazeOn = wazeSourceOptIn();
+            String wazeStat = wazeApi != null ? wazeApi.statusSummary() : "";
+            toggleRow(s, R.drawable.ic_map, wazeOn && wazeApi != null && wazeApi.isConnected() ? 0xFF22C55E : 0xFF38BDF8,
+                    "Đọc tốc độ & biển báo từ Waze Mod (Data API)",
+                    wazeOn
+                            ? (wazeStat.length() > 0 ? wazeStat : "Đang bật · kết nối trực tiếp Waze Mod Data API")
+                            : "Đang tắt · kết nối trực tiếp Data API của Waze Mod VN (V14+), không cần bong bóng nổi",
+                    wazeOn, new Runnable() {
+                public void run() {
+                    boolean next = !wazeSourceOptIn();
+                    prefs.edit().putBoolean(CompositeRoadSource.PREF_WAZE_SPEED_ON, next).apply();
+                    syncVetcRoadPrefs();
+                    if (next && wazeApi != null) wazeApi.reconnect(true);
+                    updateSpeedUi();
+                    refreshSettings();
+                }
+            });
+            if (wazeOn) {
+                toggleRow(s, R.drawable.ic_play, 0xFF38BDF8,
+                        "Tự chạy ngầm Waze Mod (không cần bong bóng)",
+                        wazeBgAutoOptIn()
+                                ? "Đang bật · tự kích hoạt BackgroundEngine của Waze Mod khi lái xe"
+                                : "Đang tắt · chỉ đọc dữ liệu khi bạn tự mở Waze Mod",
+                        wazeBgAutoOptIn(), new Runnable() {
+                    public void run() {
+                        prefs.edit().putBoolean(CompositeRoadSource.PREF_WAZE_BG_AUTO, !wazeBgAutoOptIn()).apply();
+                        syncVetcRoadPrefs();
+                        refreshSettings();
+                    }
+                });
+                boolean wazeNeedPerm = wazeApi != null && wazeApi.isAccessNeeded();
+                row(s, R.drawable.ic_camera, wazeNeedPerm ? 0xFFF5A524 : 0xFF22C55E,
+                        wazeNeedPerm ? "Cấp quyền kết nối Waze Mod" : "Trạng thái Waze Mod Data API",
+                        wazeStat.length() > 0 ? wazeStat : "Chạm để kiểm tra / cấp quyền Waze Mod",
+                        new Runnable() {
+                    public void run() {
+                        if (wazeApi == null) return;
+                        Intent req = wazeApi.getAccessIntent();
+                        if (req == null) {
+                            Toast.makeText(HomeActivity.this, "Chưa thấy Waze Mod VN (V14+) có Data API trên máy", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (wazeApi.isAccessNeeded() || !wazeApi.isConnected()) {
+                            launchWazeAccessScreen(req);
+                        } else {
+                            wazeApi.reconnect(true);
+                            Toast.makeText(HomeActivity.this, "Đã đồng bộ lại Waze Mod Data API", Toast.LENGTH_SHORT).show();
+                            refreshSettings();
+                        }
+                    }
+                });
+            }
             toggleRow(s, R.drawable.ic_camera, 0xFF22C55E,
                     "Đọc tốc độ & biển báo từ VETC",
                     "Tự nhận giới hạn tốc độ từ tính năng Cảnh báo tốc độ miễn phí của VETC",
@@ -14193,7 +14334,7 @@ public class HomeActivity extends Activity {
             toggleRow(s, R.drawable.ic_camera, ksReady && readWin ? 0xFF22C55E : 0xFFF5A524,
                     "Đọc bong bóng nổi qua Trợ năng",
                     readWin
-                            ? (ksReady ? "Đang bật · chỉ đọc riêng cửa sổ VETC / Vietmap / Cốc Cốc Maps khi bạn bật ở trên" : "Chưa bật Trợ năng · chạm để mở cài đặt Trợ năng")
+                            ? (ksReady ? "Đang bật · dùng cho VETC / Vietmap / Cốc Cốc Maps (Waze Mod dùng Data API không cần Trợ năng)" : "Chưa bật Trợ năng · chạm để mở cài đặt Trợ năng")
                             : "Đang tắt · chỉ đọc thông báo chạy nền",
                     readWin && ksReady, new Runnable() {
                 public void run() {
@@ -14209,11 +14350,12 @@ public class HomeActivity extends Activity {
             });
             toggleRow(s, R.drawable.ic_music, 0xFF28E1D4,
                     "Tự tắt giọng báo tốc độ khi app ngoài chạy",
-                    "Tránh Vcar Launcher và Cốc Cốc Maps / Vietmap / VETC nói đè lên nhau khi vượt giới hạn",
+                    "Tránh Vcar Launcher và Waze Mod / Cốc Cốc / Vietmap / VETC nói đè lên nhau khi vượt giới hạn",
                     prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true), new Runnable() {
                 public void run() {
                     prefs.edit().putBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE,
                             !prefs.getBoolean(CompositeRoadSource.PREF_VETC_MUTE_DUP_VOICE, true)).apply();
+                    syncVetcRoadPrefs();
                     refreshSettings();
                 }
             });
@@ -25847,6 +25989,15 @@ public class HomeActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == ScreenCapture.REQ_MEDIA_PROJ) {
             if (screenCap != null) screenCap.onActivityResult(resultCode, data);
+            return;
+        }
+        if (requestCode == REQ_WAZE_ACCESS) {
+            if (wazeApi != null) wazeApi.reconnect(false);
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "Đã cấp quyền Waze Mod Data API", Toast.LENGTH_SHORT).show();
+            }
+            refreshSettings();
+            updateSpeedUi();
             return;
         }
         if (requestCode == REQ_VOICE) {
