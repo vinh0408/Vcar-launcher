@@ -45,6 +45,7 @@ final class ControlCenter {
         void openEq();
         void openNotificationAccess();
         void toggleDayNight();
+        void openThemeGallery();
         void openFocusMode();
         void openSavedPlaces();
         void openQuickAudio();
@@ -142,7 +143,7 @@ final class ControlCenter {
         hdr.addView(close, new LinearLayout.LayoutParams(54, 54));
         panel.addView(hdr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Quick Driver Action Row: Tập trung đêm · Địa điểm · Phát nhanh & Nhắc
+        // Quick Driver Action Row: Tập trung đêm · Kho Theme · Địa điểm · Phát nhanh
         LinearLayout quickBar = new LinearLayout(act);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         TextView focusBtn = chipBtn("🌙 Tập trung", pal.btn, pal.text);
@@ -150,18 +151,26 @@ final class ControlCenter {
             public void onClick(View v) { dismiss(); if (host != null) host.openFocusMode(); }
         });
         LinearLayout.LayoutParams ql1 = new LinearLayout.LayoutParams(0, 56, 1f);
-        ql1.rightMargin = 10;
+        ql1.rightMargin = 8;
         quickBar.addView(focusBtn, ql1);
+
+        TextView galleryBtn = chipBtn("🎨 Theme", pal.btn, pal.accent);
+        galleryBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { dismiss(); if (host != null) host.openThemeGallery(); }
+        });
+        LinearLayout.LayoutParams qlT = new LinearLayout.LayoutParams(0, 56, 1f);
+        qlT.rightMargin = 8;
+        quickBar.addView(galleryBtn, qlT);
 
         TextView placeBtn = chipBtn("📍 Địa điểm", pal.btn, pal.text);
         placeBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dismiss(); if (host != null) host.openSavedPlaces(); }
         });
         LinearLayout.LayoutParams ql2 = new LinearLayout.LayoutParams(0, 56, 1f);
-        ql2.rightMargin = 10;
+        ql2.rightMargin = 8;
         quickBar.addView(placeBtn, ql2);
 
-        TextView audioBtn = chipBtn("🔊 Phát nhanh", pal.btn, pal.accent);
+        TextView audioBtn = chipBtn("🔊 Phát nhanh", pal.btn, pal.text);
         audioBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dismiss(); if (host != null) host.openQuickAudio(); }
         });

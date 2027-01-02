@@ -34,6 +34,7 @@ public final class VoiceRouter {
     public static final int ACT_QUICK_PLAY = 20;    // arg = QuickAudio playlist id (hoặc rỗng)
     public static final int ACT_VETC_SPEED = 21;    // mở Cảnh báo tốc độ VETC
     public static final int ACT_COCCOC_MAPS = 22;   // mở Cốc Cốc Maps
+    public static final int ACT_THEME_GALLERY = 23; // mở Kho giao diện & Theme
 
     public static final class Match {
         public final int action;
@@ -157,12 +158,16 @@ public final class VoiceRouter {
             return new Match(ACT_CONTROL_CENTER, "", "Dạ, mở Trung tâm điều khiển.");
         }
 
-        // 9. Giao diện Sáng / Tối
+        // 9. Giao diện Sáng / Tối & Kho Theme
         if (hasAny(padded, " giao dien toi ", " che do toi ", " che do dem ", " nen toi ", " dark mode ")) {
             return new Match(ACT_THEME_DARK, "", "Dạ, đã chuyển sang giao diện tối.");
         }
         if (hasAny(padded, " giao dien sang ", " che do sang ", " che do ngay ", " nen sang ", " light mode ")) {
             return new Match(ACT_THEME_LIGHT, "", "Dạ, đã chuyển sang giao diện sáng.");
+        }
+        if (hasAny(padded, " kho giao dien ", " doi giao dien ", " chon giao dien ", " quan ly giao dien ",
+                " kho theme ", " doi theme ", " chon theme ", " mo theme ")) {
+            return new Match(ACT_THEME_GALLERY, "", "Dạ, mở Kho giao diện.");
         }
 
         return null;

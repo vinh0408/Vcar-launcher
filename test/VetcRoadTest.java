@@ -161,6 +161,8 @@ public class VetcRoadTest {
         ok(CompositeRoadSource.normalizeAutostart(99) == CompositeRoadSource.AUTOSTART_OFF, "giá trị lạ về Tắt");
         ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_VIETMAP) == CompositeRoadSource.AUTOSTART_VIETMAP, "giữ tuỳ chọn Vietmap");
         ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_COCCOC) == CompositeRoadSource.AUTOSTART_COCCOC, "giữ tuỳ chọn Cốc Cốc Maps");
+        ok(CompositeRoadSource.normalizeAutostart(CompositeRoadSource.AUTOSTART_WAZE) == CompositeRoadSource.AUTOSTART_WAZE, "giữ tuỳ chọn Waze Mod");
+        ok(CompositeRoadSource.AUTOSTART_LABELS.length == 5 && "Waze Mod".equals(CompositeRoadSource.AUTOSTART_LABELS[4]), "nhãn thứ 5 là Waze Mod");
 
         System.out.println("VetcRoadTest: " + pass + " pass, " + fail + " fail");
         if (fail > 0) System.exit(1);

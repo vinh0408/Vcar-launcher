@@ -2344,12 +2344,12 @@ public class HomeActivity extends Activity {
         }
 
         String[] labels = {"Trang chủ", "Chế độ Lái", "Âm nhạc", "Điện thoại", "Ứng dụng", "Xe", "Trò chơi", "Cài đặt", "Camera"};
-        int[] order = {0, 1, 2, 3, 4, 5, 8, 6, 7};   // 2.3.52: Camera ngay dưới Xe; giữ nguyên số mục cũ
+        int[] order = {0, 1, 2, 3, 4, 8, 6, 7};   // v3.3.0: ẩn mục Xe/OBD khỏi thanh menu chính cho gọn
         int[] icons = {R.drawable.ic_home, R.drawable.ic_nav, R.drawable.ic_music, R.drawable.ic_phone, R.drawable.ic_apps,
                 R.drawable.ic_car, R.drawable.ic_game, R.drawable.ic_settings, R.drawable.ic_camera};
         boolean fab = aiBubble();
         int ih = fab ? 58 : 66;
-        int gap = bottom ? 4 : Math.max(4, Math.min(16, (designH - 40 - labels.length * (ih + 2) - (fab ? 72 : 0)) / (labels.length - (fab ? 0 : 1))));
+        int gap = bottom ? 4 : Math.max(4, Math.min(16, (designH - 40 - order.length * (ih + 2) - (fab ? 72 : 0)) / (order.length - (fab ? 0 : 1))));
         for (int k = 0; k < order.length; k++) {
             final int i = order[k], idx = i;
             boolean sel = i == (prefs.getBoolean("drive_mode", false) ? 1 : 0);
@@ -2469,6 +2469,7 @@ public class HomeActivity extends Activity {
                 prefs.edit().putString("theme", isDay ? "night" : "day").apply();
                 build();
             }
+            public void openThemeGallery() { openThemeGalleryDialog(); }
             public void openFocusMode() { HomeActivity.this.openFocusMode(); }
             public void openSavedPlaces() { showSavedPlacesDialog(); }
             public void openQuickAudio() { showQuickAudioDialog(); }
@@ -5205,6 +5206,34 @@ public class HomeActivity extends Activity {
         }
         if (TaskViewHost.isSystemPrivileged(this) && taskOn() && flipHolder != null) {
             saveHomeMapPref(HomeMapConfig.PROVIDER_COCCOC, found.pkg);
+            if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
+            openEmbed(mapEmb, found.pkg);
+            return;
+        }
+        launch(found);
+    }
+
+    /** Tìm ứng dụng Waze / Waze Mod đang cài trên máy (ưu tiên com.waze). */
+    private AppEntry findWazeApp() {
+        AppEntry exact = findApp(HomeMapConfig.PKG_WAZE);
+        if (exact != null) return exact;
+        if (allApps != null) {
+            for (AppEntry a : allApps) {
+                if (HomeMapConfig.isWazeApp(a.pkg, a.label)) return a;
+            }
+        }
+        return null;
+    }
+
+    /** Mở Waze Mod (nhúng thẳng vào ô Bản đồ nếu đang bật AOSP-PiP / TaskView, không thì mở app). */
+    private void openWazeApp() {
+        AppEntry found = findWazeApp();
+        if (found == null) {
+            Toast.makeText(this, "Chưa cài Waze / Waze Mod trên máy.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (TaskViewHost.isSystemPrivileged(this) && taskOn() && flipHolder != null) {
+            saveHomeMapPref(HomeMapConfig.PROVIDER_WAZE, found.pkg);
             if (face != 1) { prefs.edit().putInt("card_face", 1).apply(); showFace(1); }
             openEmbed(mapEmb, found.pkg);
             return;
@@ -12292,7 +12321,7 @@ public class HomeActivity extends Activity {
         } }, 16000);
     }
 
-    /** Tuỳ chọn (mặc định tắt): tự khởi chạy Vietmap / VETC / Cốc Cốc Maps khi nổ máy rồi tự quay lại Vcar Launcher sau 4 giây. */
+    /** Tuỳ chọn (mặc định tắt): tự khởi chạy Vietmap / VETC / Cốc Cốc Maps / Waze Mod khi nổ máy rồi tự quay lại Vcar Launcher sau 4 giây. */
     private void scheduleExtSpeedAutostart(final long bootAt0) {
         final int mode = CompositeRoadSource.normalizeAutostart(
                 prefs.getInt(CompositeRoadSource.PREF_EXT_AUTOSTART, CompositeRoadSource.AUTOSTART_OFF));
@@ -12307,6 +12336,8 @@ public class HomeActivity extends Activity {
                     target = findVietmapApp();
                 } else if (mode == CompositeRoadSource.AUTOSTART_COCCOC) {
                     target = findCocCocMapsApp();
+                } else if (mode == CompositeRoadSource.AUTOSTART_WAZE) {
+                    target = findWazeApp();
                 } else if (mode == CompositeRoadSource.AUTOSTART_VETC) {
                     for (String pk : EtcTracker.VETC_PKGS) {
                         AppEntry a = findApp(pk);
@@ -13829,73 +13860,7 @@ public class HomeActivity extends Activity {
             public void run() { openCaptureFilesView(); }
         });
 
-        s = section(c[1], "Xe & OBD");
-        // 2.1.75: cục ELM327 Wi-Fi (TCP) – chỉ chạy khi chọn; box phải đang nối Wi-Fi của cục
-        row(s, R.drawable.ic_car, 0xFF3DA9FC, "Cục OBD Wi-Fi", "Wi-Fi " + ObdWifi.DEFAULT_HOST + ":" + ObdWifi.DEFAULT_PORT + " (ELM327) · nối Wi-Fi của cục trước",
-                new Runnable() { public void run() {
-                    prefs.edit().putString("obd_mac", ObdWifi.makeDefault()).putString("obd_name", "Wi-Fi " + ObdWifi.DEFAULT_HOST + ":" + ObdWifi.DEFAULT_PORT)
-                            .putString("obd_transport", "wifi").apply();
-                    restartObd();
-                    build();
-                } });
-        // v2.1.17: xe không có MAF/fuel rate → ước lượng tiêu hao cần dung tích động cơ
-        segRow(s, R.drawable.ic_car, 0xFFFFA43B, "Động cơ (ước lượng tiêu hao)", engineNames(),
-                Math.max(0, Math.min(engineNames().length - 1, prefs.getInt("obd_engine", 0))), new SegCallback() {
-            public void picked(int i) { prefs.edit().putInt("obd_engine", i).apply(); applyEngine(); refreshSettings(); }
-        });
-        // 2.1.65: VE (hiệu chỉnh tiêu hao theo lần đổ xăng thật) + vạch redline theo xe
-        row(s, R.drawable.ic_car, 0xFFFFA43B, "Hệ số VE (tiêu hao)",
-                String.format(Locale.US, "%.2f", prefs.getFloat("obd_ve", defaultVe())) + " · hiệu chỉnh mức tiêu hao theo lần đổ xăng thật · 0.60–1.00",
-                new Runnable() { public void run() {
-                    sliderDialog("Hệ số VE", "Hiệu chỉnh mức tiêu hao theo lần đổ xăng thật. Ước lượng cao hơn thực tế thì giảm VE, thấp hơn thì tăng.",
-                            60, 100, 1, Math.round(prefs.getFloat("obd_ve", defaultVe()) * 100), true, new SegCallback() {
-                        public void picked(int v) { prefs.edit().putFloat("obd_ve", v / 100f).apply(); applyEngine(); refreshSettings(); }
-                    });
-                } });
-        row(s, R.drawable.ic_car, 0xFFD63B3B, "Vạch đỏ vòng tua (redline)", obdRedline() + " v/ph · 4000–9000 · theo từng xe",
-                new Runnable() { public void run() {
-                    sliderDialog("Vạch đỏ vòng tua", "Vòng tua bắt đầu báo đỏ / nhấp nháy sang số. Xem vạch đỏ trên đồng hồ zin của xe.",
-                            4000, 9000, 100, obdRedline(), false, new SegCallback() {
-                        public void picked(int v) { prefs.edit().putInt("obd_redline", v).apply(); applyRedlineAll(); refreshSettings(); }
-                    });
-                } });
-        row(s, R.drawable.ic_car, 0xFF3DA9FC, "Dò cả chuyến (tới khi tắt khoá)", "Bật ngay sau nổ máy: box nghe bus + hỏi chỉ đọc mỗi 4 phút; tắt khoá là gửi server và báo tắt box. Trong lúc chạy cứ bấm nút vô lăng, đổi số, đèn, điều hoà – không gửi lệnh điều khiển nào", new Runnable() { public void run() { toggleCanListen(); } });
-        row(s, R.drawable.ic_car, 0xFF3DA9FC, "Quét mã sâu (xe đỗ, 10–20 phút)",
-                (obd != null && obd.didScanning() ? "Đang quét – bấm lại để dừng · " : "")
-                        + "Chỉ đọc · ưu tiên mã OBDb nghi/chưa đọc · đỗ xe, nổ máy, đừng tắt khoá cho tới khi box báo xong",
-                new Runnable() { public void run() { toggleDidScan(); } });
-        row(s, R.drawable.ic_car, 0xFF22A06B, "Tín hiệu OBDb",
-                obdbSummarySubtitle(),
-                new Runnable() { public void run() { showObdbSignalsDialog(); } });
-        row(s, R.drawable.ic_car, 0xFFE5484D, "Động cơ (mô phỏng xi lanh)",
-                "4 xi lanh chạy theo vòng tua thật · báo đỏ khi xi lanh bỏ máy (E00D / E00A / E002)",
-                new Runnable() { public void run() { showEngineScreen(); } });
-        row(s, R.drawable.ic_car, 0xFFF5A524, "So trước/sau thao tác",
-                "Chỉ khi xe đỗ (0 km/h) · Chụp A → thao tác → Chụp B → chọn byte/bit đổi → lưu xác nhận overlay",
-                new Runnable() { public void run() { showObdbDiffDialog(); } });
-        row(s, R.drawable.ic_car, 0xFF3DA9FC, "Số trung bình taplo",
-                clusterAvgSummarySubtitle(),
-                new Runnable() { public void run() { showClusterAvgDialog(); } });
-        toggleRow(s, R.drawable.ic_car, 0xFF3DA9FC, "Quét chậm khi chạy (hộp không an toàn)",
-                driveDidScanSubtitle(),
-                prefs.getBoolean("didscan_drive", false),
-                new Runnable() { public void run() { toggleDriveDidScan(); } });
-        row(s, R.drawable.ic_car, 0xFFFFA43B, "Thử tín hiệu xe", "Chỉ đọc · chọn bước cần dò (cái đã chắc bỏ qua) · giữ mỗi thao tác 3 giây · xe đứng yên", new Runnable() { public void run() { pickSignalSteps(); } });
-        row(s, R.drawable.ic_car, 0xFF8A93A0, "Dò mã đầy đủ (lâu)", "Chỉ đọc · tìm mã ~30 giây + 14 bước × 6 giây · xe đứng yên", new Runnable() { public void run() { startSignalWizard(false); } });
-
-        s = section(c[2], "Nhắc nhở khi tắt máy & bảo dưỡng");
-        ciToggle(s, "ci_rear", "Nhắc kiểm tra ghế sau", "Khi tắt máy mà trong chuyến có mở cửa sau");
-        ciToggle(s, "ci_open", "Nhắc cửa, cốp còn hở khi tắt máy", "Cửa sổ trời, cốp, capo, cửa còn mở lúc tắt máy");
-        ciToggle(s, "ci_batt", "Cảnh báo ắc quy yếu", "Đo điện áp lúc đề, lúc chạy, lúc tắt máy");
-        ciToggle(s, "ci_maint", "Nhắc bảo dưỡng theo số km", "Thay dầu, bảo dưỡng, lọc gió, đảo lốp – nói 1 lần mỗi ngày");
-        ciToggle(s, "ci_idle", "Nhắc đỗ nổ máy lâu", "Nổ máy đứng yên từ 5 phút");
-        ciToggle(s, "ci_cold", "Nhắc máy còn nguội", "Nước làm mát dưới 60 °C mà ga mạnh");
-        if (CloudClient.connected()) {
-            ciToggle(s, "ci_park", "Ghi nhớ vị trí đỗ xe", "Gửi vị trí lúc tắt máy lên máy chủ (xem ở trang Chuyến đi)");
-        }
-        ciToggle(s, "ci_score", "Điểm lái xe hàng tuần", "Tính phanh gấp, tăng tốc gấp, quá tốc độ, đỗ nổ máy lâu");
-
-        s = section(c[2], "Bluetooth quanh xe");
+        s = section(c[1], "Bluetooth quanh xe");
         toggleRow(s, R.drawable.ic_car, 0xFF3DA9FC, "Quét Bluetooth quanh xe", "Đoán có người lạ trên xe: quét 5 giây mỗi 30 giây khi xe chạy. Chỉ giữ trong bộ nhớ của chuyến, không lưu hay gửi MAC",
                 bleOn(), new Runnable() { public void run() {
                     boolean on = !bleOn();
@@ -13943,6 +13908,7 @@ public class HomeActivity extends Activity {
         if (settingsAdv) { buildAdvancedSettings(c); settingsScrollY = 0; return; }
 
         LinearLayout s = section(c[0], "Cá nhân & giao diện");
+        themeGalleryRow(s);
         row(s, R.drawable.ic_heart, 0xFFFF6B8A, "Ảnh đại diện", "Chạm để chọn ảnh khác", new Runnable() { public void run() { pickPhoto(); } });
         boolean dynAv = isDynamicAvatarOn();
         toggleRow(s, R.drawable.ic_heart, 0xFFFF6B8A, "Ảnh đại diện theo người trên xe",
@@ -14032,16 +13998,6 @@ public class HomeActivity extends Activity {
         toggleRow(s, R.drawable.ic_grid, 0xFF3DA9FC, "Hiện khung ảnh", "Tắt → ô tốc độ giãn rộng ra chỗ album",
                 showAlbum(), new Runnable() {
             public void run() { prefs.edit().putBoolean("show_album", !showAlbum()).apply(); build(); }
-        });
-        toggleRow(s, R.drawable.ic_sun, 0xFFF5A524, "Theo đèn xe",
-                (carIll != null && carIll.hasPair())
-                        ? "Khi bật đèn → giao diện tối · đã học sáng " + carIll.hi() + " / tối " + carIll.lo()
-                        : "Khi bật đèn → giao diện tối",
-                prefs.getBoolean("theme_by_car", true), new Runnable() {   // 2.1.88 (A6)
-            public void run() {
-                prefs.edit().putBoolean("theme_by_car", !prefs.getBoolean("theme_by_car", true)).apply();
-                if (computeIsDay() != isDay) build(); else refreshSettings();
-            }
         });
         ciToggle(s, "ci_sun", "Giao diện sáng/tối theo mặt trời", "Theo giờ mọc/lặn tại chỗ + cảm biến ánh sáng thay vì 6h–18h");
 
@@ -14245,6 +14201,11 @@ public class HomeActivity extends Activity {
                         "Mở Vietmap Live / S2 rồi bấm Home để chạy bong bóng cảnh báo",
                         new Runnable() { public void run() { closePanel(); openVietmapSpeedApp(); } });
             }
+            if (findWazeApp() != null) {
+                row(s, R.drawable.ic_play, 0xFF38BDF8, "Mở Waze Mod",
+                        "Mở Waze Mod dẫn đường hoặc chạy nền cùng Vcar Launcher",
+                        new Runnable() { public void run() { closePanel(); openWazeApp(); } });
+            }
         }
         toggleRow(s, R.drawable.ic_map, 0xFF22C55E, "Thông tin đường (OpenStreetMap)", "Lấy giới hạn tốc độ, tên đường và điểm cảnh báo từ OpenStreetMap (dự phòng khi tắt VETC)",
                 prefs.getBoolean("road_osm", true), new Runnable() {
@@ -14261,16 +14222,6 @@ public class HomeActivity extends Activity {
                 prefs.getBoolean("road_strip", true), new Runnable() {
                     public void run() { prefs.edit().putBoolean("road_strip", !prefs.getBoolean("road_strip", true)).apply(); showRoadAlerts(); refreshSettings(); }
                 });
-        toggleRow(s, R.drawable.ic_car, 0xFFE5484D, "Cảnh báo cửa, dây an toàn, xi nhan", "Nói khi cửa/cốp mở lúc chạy, chưa cài dây, xi nhan quên tắt",
-                prefs.getBoolean("body_alerts", true), new Runnable() {
-                    public void run() { prefs.edit().putBoolean("body_alerts", !prefs.getBoolean("body_alerts", true)).apply(); refreshSettings(); }
-                });
-        if (CloudClient.connected()) {
-            toggleRow(s, R.drawable.ic_car, 0xFFE5484D, "Báo về máy chủ khi tắt máy còn mở cửa", "Cửa sổ trời, capo, cốp, cửa phụ còn mở lúc tắt máy → gửi cảnh báo",
-                    prefs.getBoolean("park_alert", true), new Runnable() {
-                        public void run() { prefs.edit().putBoolean("park_alert", !prefs.getBoolean("park_alert", true)).apply(); refreshSettings(); }
-                    });
-        }
         row(s, R.drawable.ic_car, 0xFF8A93A0, "Nguồn điện box", PowerBeat.describe(this), new Runnable() { public void run() { } });
         toggleRow(s, R.drawable.ic_cloud, 0xFF22C55E, "Hiện tên đường", "Tên đường đang chạy dưới ô tốc độ (OpenStreetMap)",
                 showRoad(), new Runnable() {
@@ -14418,56 +14369,6 @@ public class HomeActivity extends Activity {
                 prefs.getBoolean("silent_start", true), new Runnable() {
                     public void run() { prefs.edit().putBoolean("silent_start", !prefs.getBoolean("silent_start", true)).apply(); refreshSettings(); }
                 });
-
-        s = section(c[2], "Xe & OBD");
-        row(s, R.drawable.ic_car, 0xFF2DD4BF, "Tình trạng xe", "Số km, thay dầu, đăng kiểm, bảo hiểm", new Runnable() { public void run() { openPanel(0, true); } });
-        row(s, R.drawable.ic_car, 0xFF3DA9FC, "Cục OBD", prefs.getString("obd_mac", "").length() > 0 ? prefs.getString("obd_name", "") : "Chưa chọn · chạm để chọn", new Runnable() { public void run() { pickObdDevice(); } });
-        row(s, R.drawable.ic_car, 0xFFD63B3B, "Mở đồng hồ xe", "Vòng tua, nhiệt độ, tiêu hao, đọc lỗi", new Runnable() { public void run() { openPanel(3, true); } });
-        toggleRow(s, R.drawable.ic_car, 0xFF2FD37A, "Đồng hồ OBD ở màn chính", "Thay ô tốc độ bằng cụm vòng tua, nước, xăng, ắc quy",
-                prefs.getBoolean("obd_home", true), new Runnable() {
-            public void run() { prefs.edit().putBoolean("obd_home", !prefs.getBoolean("obd_home", true)).apply(); build(); }
-        });
-        // nguồn tốc độ – OBD "hên xui" nên cho chọn; mặc định Tự động (có OBD thì dùng, không thì GPS)
-        segRow(s, R.drawable.ic_nav, 0xFF3DA9FC, "Lấy tốc độ từ", new String[]{"Tự động", "GPS", "OBD"},
-                Math.max(0, Math.min(2, prefs.getInt("speed_src", 0))), new SegCallback() {
-            public void picked(int i) { prefs.edit().putInt("speed_src", i).apply(); refreshSettings(); }
-        });
-        if (CloudClient.connected()) {
-            toggleRow(s, R.drawable.ic_nav, 0xFF2DD4BF, "Gửi số liệu OBD lên máy chủ",
-                    "Kèm vị trí GPS · lưu chờ khi mất mạng",
-                    prefs.getBoolean("obd_upload", true), new Runnable() {
-                public void run() { prefs.edit().putBoolean("obd_upload", !prefs.getBoolean("obd_upload", true)).apply(); ensureObd(); refreshSettings(); }
-            });
-        }
-        // 2.3.35: nhường cổng OBD cho KiaConnect (dây chia chung cổng) – mặc định tắt
-        toggleRow(s, R.drawable.ic_car, 0xFFEF4444, "Nhường cổng OBD cho KiaConnect",
-                "Chỉ đọc thông số cơ bản, thưa hơn; tắt máy xong nhả cổng để KiaConnect điều khiển từ xa",
-                prefs.getBoolean("obd_yield", false), new Runnable() {
-            public void run() { prefs.edit().putBoolean("obd_yield", !prefs.getBoolean("obd_yield", false)).apply(); applyObdYield(); refreshSettings(); }
-        });
-        toggleRow(s, R.drawable.ic_sun, 0xFFF5A524, "Nhắc đèn pha/cos",
-                BodyState.HEADLIGHTS_DECODED
-                        ? "Nhắc hạ cos dưới hầm và bật đèn khi vào hầm tối"
-                        : "Cần chạy Dò tín hiệu › Đèn một lần",
-                prefs.getBoolean("hl_coach", true), new Runnable() {   // 2.1.88
-            public void run() { prefs.edit().putBoolean("hl_coach", !prefs.getBoolean("hl_coach", true)).apply(); refreshSettings(); }
-        });
-        String dteSrcCfg = prefs.getString("dte_src", "");
-        String dteNoCfg = prefs.getString("dte_no", "");
-        String dteSub = dteSrcCfg.length() > 0
-                ? ("Đang dùng " + dteSrcCfg + (dteKm >= 0 ? " (" + dteKm + " km)" : "") + " · chạm để quên và hỏi lại")
-                : (dteNoCfg.length() > 0 ? "Chưa nhớ nguồn · đã loại " + dteNoCfg.split("\\|").length + " ứng viên · chạm để xoá"
-                                         : "Chưa nhớ nguồn · box sẽ tự hỏi khi thấy số phù hợp");
-        row(s, R.drawable.ic_car, 0xFFF5A524, "Quên km còn lại đã nhớ", dteSub, new Runnable() {   // 2.1.98
-            public void run() { confirmForgetDte(); }
-        });
-        row(s, R.drawable.ic_car, 0xFF22A06B, "Chỉnh km còn lại theo đồng hồ xe",
-                hasFuelDte()
-                        ? String.format(Locale.US, "Đáy bình %.1f L · %.1f km/L · chạm để hiệu chỉnh theo đồng hồ xe", fuelDte.reserveL(), fuelDte.econ())
-                        : String.format(Locale.US, "Hệ số %.2f · chạm để nhập số km đồng hồ đang báo", dteK()),
-                new Runnable() {   // 2.2.0 / 2.2.3
-            public void run() { promptDteCalib(); }
-        });
 
         s = section(c[2], "Album ảnh gia đình");
         String srcSub = frameSource.startsWith("sync") || frameSource.endsWith("+sync") ? frameSourceLabel()
@@ -15003,11 +14904,13 @@ public class HomeActivity extends Activity {
         LinearLayout seg = new LinearLayout(this);
         seg.setPadding(4, 4, 4, 4);
         seg.setBackground(round(pal.btn, 24, 0));
+        int segSp = opts.length >= 5 ? 14 : 16;
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
-            TextView o = tv(opts[i], 16, i == sel ? pal.onAccent : pal.text, interSemi);
+            TextView o = tv(opts[i], segSp, i == sel ? pal.onAccent : pal.text, interSemi);
             o.setGravity(Gravity.CENTER);
             o.setSingleLine(true);
+            o.setEllipsize(TextUtils.TruncateAt.END);
             if (i == sel) o.setBackground(round(pal.accent, 20, 0));
             else setBg(o, 0x00000000, 20, 0);
             o.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { cb.picked(idx); } });
@@ -15154,6 +15057,304 @@ public class HomeActivity extends Activity {
             lp.leftMargin = 8;
             r.addView(dot, lp);
         }
+    }
+
+    // ───────────────────────────── Kho giao diện & Theme trực quan (v3.3.0) ─────────────────────────────
+    private ThemePresets.Preset activeThemePreset() {
+        String savedId = prefs.getString(ThemePresets.PREF_PRESET_ID, "");
+        String mode = prefs.getString("theme", "auto");
+        int dt = Math.max(0, Math.min(Palette.DAY_TONES.length - 1, prefs.getInt("day_tone", 0)));
+        int nt = Math.max(0, Math.min(Palette.NIGHT_TONES.length - 1, prefs.getInt("night_tone", 0)));
+        int ac = Math.max(0, Math.min(Palette.ACCENT_NAMES.length - 1, prefs.getInt("accent", 0)));
+        return ThemePresets.matchActive(savedId, mode, dt, nt, ac, flatStyle());
+    }
+
+    private String themeGallerySummary() {
+        ThemePresets.Preset p = activeThemePreset();
+        if (p != null) return "Đang dùng: " + p.name + " (" + p.badge + ") · chạm để đổi nhanh 10 giao diện";
+        int ac = Math.max(0, Math.min(Palette.ACCENT_NAMES.length - 1, prefs.getInt("accent", 0)));
+        return "Đang dùng: Tuỳ chỉnh (" + (isDay ? "Ngày" : "Đêm") + " · " + Palette.ACCENT_NAMES[ac] + ") · chạm để chọn 10 bộ giao diện";
+    }
+
+    private void applyThemePreset(ThemePresets.Preset p) {
+        if (p == null) return;
+        prefs.edit()
+                .putString(ThemePresets.PREF_PRESET_ID, p.id)
+                .putString("theme", p.themeMode)
+                .putInt("day_tone", p.dayTone)
+                .putInt("night_tone", p.nightTone)
+                .putInt("accent", p.accent)
+                .putBoolean("ui_flat", p.flat)
+                .putBoolean("ui_compact", p.compact)
+                .putInt("bg_src", p.bgSrc)
+                .putInt("bg_dim", p.bgDim)
+                .putInt("bg_blur", p.bgBlur)
+                .apply();
+        build();
+        Toast.makeText(this, "Đã áp dụng giao diện: " + p.name, Toast.LENGTH_SHORT).show();
+    }
+
+    /** Hàng nổi bật đầu mục "Cá nhân & giao diện" mở Kho giao diện trực quan. */
+    private void themeGalleryRow(LinearLayout card) {
+        LinearLayout r = rowBase(card, R.drawable.ic_spark, pal.accent, "Kho giao diện & Theme", themeGallerySummary());
+        int[] swatches = new int[]{pal.bg, pal.card, pal.accent};
+        for (int i = 0; i < swatches.length; i++) {
+            View dot = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(swatches[i] | 0xFF000000);
+            g.setStroke(2, pal.border);
+            dot.setBackground(g);
+            LinearLayout.LayoutParams dlp = llp(24, 24, 0, 0);
+            dlp.leftMargin = i == 0 ? 8 : 4;
+            r.addView(dot, dlp);
+        }
+        TextView ch = tv("›", 24, pal.muted, inter);
+        LinearLayout.LayoutParams clp = llp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0);
+        clp.leftMargin = 8;
+        r.addView(ch, clp);
+        r.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openThemeGalleryDialog(); }
+        });
+    }
+
+    /** Thẻ xem trước trực quan cho 1 bộ Theme (mô phỏng mini buồng lái với đúng màu nền, thẻ, màu nhấn và bo góc). */
+    private View buildThemePreviewCard(final ThemePresets.Preset p, boolean selected, final Runnable onPick) {
+        Palette pp = p.previewPalette();
+        int rad = p.flat ? 8 : 16;
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(12, 12, 12, 12);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(pal.btn);
+        cardBg.setCornerRadius(18);
+        cardBg.setStroke(selected ? 4 : 2, selected ? pal.accent : pal.border);
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(pal.day ? 0x18000000 : 0x24FFFFFF), cardBg, null));
+        card.setClickable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (onPick != null) onPick.run(); }
+        });
+
+        // Khung xem trước buồng lái mini
+        LinearLayout mock = new LinearLayout(this);
+        mock.setOrientation(LinearLayout.VERTICAL);
+        mock.setPadding(10, 10, 10, 8);
+        GradientDrawable mockBg = new GradientDrawable();
+        mockBg.setColor(pp.bg);
+        mockBg.setCornerRadius(rad);
+        mockBg.setStroke(1, pp.border);
+        mock.setBackground(mockBg);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Cột trái mini (Đồng hồ + Tốc độ)
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout c1 = new LinearLayout(this);
+        c1.setOrientation(LinearLayout.VERTICAL);
+        c1.setPadding(8, 6, 8, 6);
+        c1.setBackground(round(pp.card | 0xE6000000, Math.max(4, rad - 6), pp.border));
+        View bar1 = new View(this);
+        bar1.setBackground(round(pp.text, 3, 0));
+        c1.addView(bar1, new LinearLayout.LayoutParams(42, 6));
+        View bar2 = new View(this);
+        bar2.setBackground(round(pp.accent, 3, 0));
+        LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(26, 4);
+        b2lp.topMargin = 5;
+        c1.addView(bar2, b2lp);
+        leftCol.addView(c1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout c2 = new LinearLayout(this);
+        c2.setOrientation(LinearLayout.HORIZONTAL);
+        c2.setGravity(Gravity.CENTER_VERTICAL);
+        c2.setPadding(8, 5, 8, 5);
+        c2.setBackground(round(pp.card | 0xE6000000, Math.max(4, rad - 6), pp.border));
+        View spdLine = new View(this);
+        spdLine.setBackground(round(pp.text, 3, 0));
+        c2.addView(spdLine, new LinearLayout.LayoutParams(22, 10));
+        View limDot = new View(this);
+        GradientDrawable limG = new GradientDrawable();
+        limG.setShape(GradientDrawable.OVAL);
+        limG.setColor(0xFFFFFFFF);
+        limG.setStroke(3, 0xFFE5484D);
+        limDot.setBackground(limG);
+        LinearLayout.LayoutParams ldlp = new LinearLayout.LayoutParams(16, 16);
+        ldlp.leftMargin = 8;
+        c2.addView(limDot, ldlp);
+        LinearLayout.LayoutParams c2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        c2lp.topMargin = 6;
+        leftCol.addView(c2, c2lp);
+
+        LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        lclp.rightMargin = 6;
+        body.addView(leftCol, lclp);
+
+        // Cột phải mini (Bản đồ 3D + chấm tuyến đường theo màu nhấn)
+        FrameLayout mapCard = new FrameLayout(this);
+        mapCard.setBackground(round(pp.navTileBg, Math.max(4, rad - 6), pp.border));
+        View routeBar = new View(this);
+        routeBar.setBackground(round(pp.accent, 3, 0));
+        FrameLayout.LayoutParams rblp = new FrameLayout.LayoutParams(6, 36, Gravity.CENTER);
+        mapCard.addView(routeBar, rblp);
+        View pin = new View(this);
+        GradientDrawable pinG = new GradientDrawable();
+        pinG.setShape(GradientDrawable.OVAL);
+        pinG.setColor(pp.accent);
+        pinG.setStroke(2, 0xFFFFFFFF);
+        pin.setBackground(pinG);
+        mapCard.addView(pin, new FrameLayout.LayoutParams(14, 14, Gravity.CENTER));
+        body.addView(mapCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f));
+
+        mock.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 74));
+
+        // Thanh menu đáy mini
+        LinearLayout miniRail = new LinearLayout(this);
+        miniRail.setOrientation(LinearLayout.HORIZONTAL);
+        miniRail.setGravity(Gravity.CENTER);
+        miniRail.setPadding(6, 4, 6, 4);
+        miniRail.setBackground(round(pp.rail | 0xE6000000, Math.max(4, rad - 8), 0));
+        for (int i = 0; i < 5; i++) {
+            View dot = new View(this);
+            dot.setBackground(round(i == 0 ? pp.accent : pp.muted, 4, 0));
+            LinearLayout.LayoutParams mdlp = new LinearLayout.LayoutParams(i == 0 ? 18 : 8, 6);
+            if (i > 0) mdlp.leftMargin = 8;
+            miniRail.addView(dot, mdlp);
+        }
+        LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mrlp.topMargin = 6;
+        mock.addView(miniRail, mrlp);
+
+        card.addView(mock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Dòng tiêu đề + nhãn trạng thái
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nameTv = tv(p.name, 16, pal.text, interBold);
+        nameTv.setSingleLine(true);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        hdr.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badgeTv = tv(selected ? "✓ Đang dùng" : p.badge, 12,
+                selected ? pal.onAccent : pal.muted, interSemi);
+        badgeTv.setPadding(8, 3, 8, 3);
+        badgeTv.setBackground(round(selected ? pal.accent : pal.card, 10, selected ? 0 : pal.border));
+        LinearLayout.LayoutParams bglp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bglp.leftMargin = 6;
+        hdr.addView(badgeTv, bglp);
+        card.addView(hdr, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 10, 0));
+
+        TextView subTv = tv(p.subtitle, 13, pal.muted, inter);
+        subTv.setMaxLines(2);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(subTv, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 3, 0));
+
+        return card;
+    }
+
+    /** Hộp thoại Kho giao diện & Theme trực quan (lọc Tối/Sáng/Tự động + lưới thẻ xem trước 1 chạm). */
+    private void openThemeGalleryDialog() {
+        final AlertDialog[] holder = new AlertDialog[1];
+        final int[] curFilter = {ThemePresets.FILTER_ALL};
+        final ThemePresets.Preset active = activeThemePreset();
+
+        LinearLayout rootBox = new LinearLayout(this);
+        rootBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.setPadding(20, 14, 20, 14);
+
+        // Thanh lọc nhanh: Tất cả · Tối · Sáng · Tự động
+        final LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        filterRow.setPadding(4, 4, 4, 4);
+        filterRow.setBackground(round(pal.btn, 22, 0));
+        rootBox.addView(filterRow, llp(ViewGroup.LayoutParams.MATCH_PARENT, 48, 0, 12));
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        final LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(grid, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, isPortrait() ? 520 : 410);
+        rootBox.addView(sv, svlp);
+
+        // Hàng nút nhanh chỉnh thêm Hình nền & Giao diện lễ
+        LinearLayout extras = new LinearLayout(this);
+        extras.setOrientation(LinearLayout.HORIZONTAL);
+        TextView bgBtn = tv("🖼 Hình nền (" + BG_NAMES.length + " mẫu)", 15, pal.text, interSemi);
+        bgBtn.setGravity(Gravity.CENTER);
+        bgBtn.setPadding(12, 12, 12, 12);
+        setBg(bgBtn, pal.btn, 16, pal.border);
+        bgBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); wallpaperDialog(); }
+        });
+        LinearLayout.LayoutParams e1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        e1.rightMargin = 8;
+        extras.addView(bgBtn, e1);
+
+        TextView holBtn = tv("🎉 Giao diện lễ (14)", 15, pal.text, interSemi);
+        holBtn.setGravity(Gravity.CENTER);
+        holBtn.setPadding(12, 12, 12, 12);
+        setBg(holBtn, pal.btn, 16, pal.border);
+        holBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); holidayThemeDialog(); }
+        });
+        extras.addView(holBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        rootBox.addView(extras, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12, 0));
+
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = new Runnable() {
+            public void run() {
+                filterRow.removeAllViews();
+                for (int i = 0; i < ThemePresets.FILTER_LABELS.length; i++) {
+                    final int fi = i;
+                    boolean on = curFilter[0] == fi;
+                    TextView tab = tv(ThemePresets.FILTER_LABELS[fi], 15, on ? pal.onAccent : pal.text, interSemi);
+                    tab.setGravity(Gravity.CENTER);
+                    tab.setSingleLine(true);
+                    if (on) tab.setBackground(round(pal.accent, 18, 0));
+                    else setBg(tab, 0x00000000, 18, 0);
+                    tab.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) { curFilter[0] = fi; renderRef[0].run(); }
+                    });
+                    filterRow.addView(tab, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                }
+
+                grid.removeAllViews();
+                List<ThemePresets.Preset> list = ThemePresets.filter(curFilter[0]);
+                int cols = isPortrait() ? 2 : 3;
+                for (int i = 0; i < list.size(); i += cols) {
+                    LinearLayout row = new LinearLayout(HomeActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (c > 0) clp.leftMargin = 10;
+                        if (idx < list.size()) {
+                            final ThemePresets.Preset p = list.get(idx);
+                            boolean sel = active != null && active.id.equals(p.id);
+                            row.addView(buildThemePreviewCard(p, sel, new Runnable() {
+                                public void run() {
+                                    if (holder[0] != null) holder[0].dismiss();
+                                    applyThemePreset(p);
+                                }
+                            }), clp);
+                        } else {
+                            row.addView(new View(HomeActivity.this), clp);
+                        }
+                    }
+                    grid.addView(row, llp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, i == 0 ? 0 : 10, 0));
+                }
+            }
+        };
+        renderRef[0].run();
+
+        holder[0] = new AlertDialog.Builder(this, dialogTheme())
+                .setTitle("Kho giao diện & Theme")
+                .setView(rootBox)
+                .setNegativeButton("Đóng", null)
+                .show();
     }
 
     // ───────────────────────────── Giao diện ngày lễ & ngày gia đình ─────────────────────────────
@@ -16617,7 +16818,7 @@ public class HomeActivity extends Activity {
     }
 
     private String obdMac() { String m = prefs.getString("obd_mac", ""); return m.length() == 0 && ObdLink.QA_DEMO ? "QA:DEMO" : m; }
-    private boolean sportHome() { return prefs.getBoolean("obd_home", true); }   // luôn hiện cụm, chưa có cục OBD thì "--" + tốc độ GPS
+    private boolean sportHome() { return false; }   // v3.3.0: bỏ cụm đồng hồ OBD khỏi màn chính cho gọn
     private boolean showAlbum() { return prefs.getBoolean("show_album", true); }
     private boolean aiBubble() { return true; }   // 2.1.25: AI luôn ở bong bóng
 
@@ -22047,10 +22248,10 @@ public class HomeActivity extends Activity {
         speak(Phrases.spokenAll(phraseRnd, callName(), say));   // gộp một câu để speak() không cắt câu trước
     }
 
-    /** Một ObdLink duy nhất: chạy khi cần cụm thể thao ở màn chính hoặc đang mở trang chi tiết. */
+    /** Một ObdLink duy nhất: đã tắt kết nối OBD để giao diện & nền gọn nhẹ hơn. */
     private void ensureObd() {
         String mac = obdMac();
-        boolean need = mac.length() > 0 && (panelKind == 3 || sportHome() || wizWantObd) && (btPerm() || ObdWifi.isWifi(mac) || ObdLink.QA_DEMO);   // 2.1.75: Wi-Fi không cần quyền Bluetooth
+        boolean need = false;
         obdBleCfg();
         obd.setHvacOn(prefs.getBoolean("hvac_log", true));   // 2.1.39: ghi thô hộp điều hoà để giải mã sau (chỉ đọc)
         obd.setParkListener(new ObdLink.ParkListener() { public void onParkBody(BodyState b) { parkBody(b); } });   // 2.3.15
@@ -23494,13 +23695,15 @@ public class HomeActivity extends Activity {
                 case VoiceRouter.ACT_CAMERA:
                     closeAi(); showCamera(); return vm.reply;
                 case VoiceRouter.ACT_CAR_INFO:
-                    closeAi(); openPanel(0, true); return vm.reply;
+                    closeAi(); openControlCenter(); return "Tính năng OBD đã được ẩn cho gọn, đã mở Trung tâm điều khiển.";
                 case VoiceRouter.ACT_CONTROL_CENTER:
                     closeAi(); openControlCenter(); return vm.reply;
                 case VoiceRouter.ACT_THEME_DARK:
                     closeAi(); prefs.edit().putString("theme", "night").apply(); build(); return vm.reply;
                 case VoiceRouter.ACT_THEME_LIGHT:
                     closeAi(); prefs.edit().putString("theme", "day").apply(); build(); return vm.reply;
+                case VoiceRouter.ACT_THEME_GALLERY:
+                    closeAi(); openThemeGalleryDialog(); return vm.reply;
                 case VoiceRouter.ACT_APP_PAIRS:
                     closeAi(); showAppPairsDialog(); return vm.reply;
                 case VoiceRouter.ACT_ETC_STATUS:
@@ -25034,10 +25237,6 @@ public class HomeActivity extends Activity {
     }
 
     private double obdFreshSpeed() {
-        try {
-            ObdData d = obdData;
-            if (obdFresh() && d != null && d.has(0x0D)) return d.get(0x0D);
-        } catch (Throwable ignored) { }
         return Double.NaN;
     }
 

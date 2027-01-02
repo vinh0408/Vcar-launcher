@@ -19,7 +19,7 @@ public final class CompositeRoadSource implements RoadSource {
     public static final String PREF_COCCOC_SPEED_ON = "coccoc_speed_on";         // bật đọc từ Cốc Cốc Maps (mặc định false - tuỳ chọn)
     public static final String PREF_VETC_READ_WINDOW = "vetc_read_window";       // đọc bong bóng nổi qua Trợ năng
     public static final String PREF_VETC_MUTE_DUP_VOICE = "vetc_mute_dup_voice"; // tắt giọng báo tốc độ trùng khi app ngoài đang chạy
-    public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC, 3=Cốc Cốc
+    public static final String PREF_EXT_AUTOSTART = "ext_speed_autostart";       // 0=Tắt (mặc định), 1=Vietmap, 2=VETC, 3=Cốc Cốc, 4=Waze Mod
 
     public static final int MODE_VETC_FIRST = 0;
     public static final int MODE_OSM_ONLY = 1;
@@ -29,7 +29,8 @@ public final class CompositeRoadSource implements RoadSource {
     public static final int AUTOSTART_VIETMAP = 1;
     public static final int AUTOSTART_VETC = 2;
     public static final int AUTOSTART_COCCOC = 3;
-    public static final String[] AUTOSTART_LABELS = {"Tắt", "Vietmap", "VETC", "Cốc Cốc"};
+    public static final int AUTOSTART_WAZE = 4;
+    public static final String[] AUTOSTART_LABELS = {"Tắt", "Vietmap", "VETC", "Cốc Cốc", "Waze Mod"};
 
     /** Thời gian giữ hiệu lực dữ liệu ngoài sau lần cập nhật gần nhất (30 giây). */
     public static final long VETC_TTL_MS = 30000L;
@@ -57,7 +58,7 @@ public final class CompositeRoadSource implements RoadSource {
     }
 
     public static int normalizeAutostart(int v) {
-        return v >= AUTOSTART_OFF && v <= AUTOSTART_COCCOC ? v : AUTOSTART_OFF;
+        return v >= AUTOSTART_OFF && v <= AUTOSTART_WAZE ? v : AUTOSTART_OFF;
     }
 
     /** Tương thích ngược 3 tham số: cấu hình công tắc tổng + VETC + Vietmap. */
